@@ -4131,7 +4131,7 @@ GRANT EXECUTE ON FUNCTION public.protected_authorize_entry_write(UUID,UUID,UUID,
 GRANT EXECUTE ON FUNCTION public.protected_lock_entry_actor(UUID,UUID,UUID) TO mass_register_api;
 GRANT EXECUTE ON FUNCTION public.digest(BYTEA,TEXT) TO mass_register_reconciliation_owner;
 
-DO $
+DO $ci$
 DECLARE v_worker OID; v_owner OID; v_api OID; r RECORD; v_login RECORD;
 BEGIN
   SELECT oid INTO v_owner FROM pg_catalog.pg_roles WHERE rolname='mass_register_reconciliation_owner';
@@ -4305,7 +4305,7 @@ BEGIN
         'public.get_historical_reconciliation_batch_status_v1(uuid,uuid,uuid,uuid,integer)'::pg_catalog.regprocedure
       ) LOOP RAISE EXCEPTION 'Worker can execute an unapproved reconciliation helper'; END LOOP;
   IF v_owner IS NULL THEN RAISE EXCEPTION 'Protected function owner is unavailable'; END IF;
-END $$;
+END $ci$;
 
 -- Exhaustive effective function ACL check for every non-superuser LOGIN role.
 -- The deployment login name is intentionally discovered by membership in the
