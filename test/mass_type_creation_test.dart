@@ -75,12 +75,12 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       await tester.ensureVisible(find.text('Add Mass Type'));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.text('Add Mass Type'));
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 500));
 
       await tester.enterText(find.byType(TextFormField).last, 'Wedding Mass');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
