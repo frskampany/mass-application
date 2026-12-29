@@ -1,0 +1,63 @@
+/* ==========================================================================
+   Register (dashboard) - the memorable part: a ruled register page with a
+   margin, folio numbers, and a brass ribbon on the current month.
+   ========================================================================== */
+
+/* Coming up (today / tomorrow): one line per mass */
+.upcoming { margin-bottom: 14px; padding: 10px 14px 12px; border: 1px solid var(--rule); border-left: 4px solid var(--brass); border-radius: 4px 10px 10px 4px; background: var(--sheet); }
+.upcoming-title { margin-bottom: 4px; font-size: 1.0625rem; }
+.notification-section { display: grid; grid-template-columns: 76px 1fr; gap: 0 8px; padding: 6px 0; }
+.notification-section + .notification-section { border-top: 1px solid var(--rule); }
+.notification-section h4 { padding-top: 2px; color: var(--ink-2); font: 600 .875rem/1.4 var(--font-ui); }
+.notification-item { display: grid; min-width: 0; padding-bottom: 4px; line-height: 1.35; }
+.notification-item:last-child { padding-bottom: 0; }
+.notification-item strong { font-weight: 600; }
+.notification-item p { overflow: hidden; color: var(--ink-2); font-size: .9375rem; text-overflow: ellipsis; white-space: nowrap; }
+.notification-empty { color: var(--ink-2); }
+
+/* Ledger band: the year at a glance */
+.ledger { display: grid; grid-template-columns: repeat(3, 1fr); margin-bottom: 20px; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet); overflow: hidden; }
+.figure { display: grid; align-content: center; gap: 2px; min-width: 0; padding: 14px 8px 12px; text-align: center; }
+.figure + .figure { border-left: 1px solid var(--rule); }
+.figure dt { color: var(--ink-2); font-size: .875rem; }
+.figure dd { font: 600 clamp(1.75rem, 8vw, 2.25rem)/1.05 var(--font-book); font-variant-numeric: lining-nums tabular-nums; }
+.figure--total { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--rule); border-left: 0; text-align: left; background: var(--sheet-2); }
+.figure--total dd { font-size: 1.5rem; }
+.figure--total + .figure, .figure--total { border-left: 0; }
+
+/* Month register */
+.months { counter-reset: folio; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet); overflow: hidden; }
+.months li { position: relative; counter-increment: folio; border-bottom: 1px solid var(--rule);
+  background: linear-gradient(to right, transparent 47px, var(--margin) 47px, var(--margin) 48px, transparent 48px, transparent 51px, var(--margin) 51px, var(--margin) 52px, transparent 52px); }
+.months li:last-child { border-bottom: 0; }
+.months li::before { content: counter(folio); position: absolute; top: 14px; left: 0; width: 44px; color: var(--ink-2); font: 500 .9375rem/1.2 var(--font-book); font-variant-numeric: lining-nums tabular-nums; text-align: right; pointer-events: none; }
+/* brass ribbon marks the current month */
+.months li.is-current::after { content: ""; position: absolute; top: -1px; left: 41px; width: 14px; height: 28px; background: var(--brass); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 76%, 0 100%); pointer-events: none; }
+
+.month-card { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "name amount" "count pending"; align-items: center; gap: 2px 12px; width: 100%; min-height: 68px; padding: 11px 16px 11px 66px; border: 0; background: none; text-align: left; transition: background .12s; }
+.month-card:hover { background: color-mix(in srgb, var(--sheet-2) 60%, transparent); }
+.month-card:active { background: var(--sheet-2); }
+.month-name { grid-area: name; font: 600 1.25rem/1.2 var(--font-book); }
+.month-amount { grid-area: amount; justify-self: end; font: 600 1.1875rem/1.2 var(--font-book); font-variant-numeric: lining-nums tabular-nums; }
+.month-count { grid-area: count; color: var(--ink-2); font-size: .9375rem; }
+.month-pending { grid-area: pending; justify-self: end; padding: 0 .625rem; border-radius: 999px; background: var(--wait-bg); color: var(--wait); font-size: .8125rem; font-weight: 600; }
+.month-card.is-empty .month-name { color: var(--ink-2); font-weight: 500; }
+.month-card.is-empty::after { content: "No entries"; grid-area: count; color: var(--ink-2); font-size: .9375rem; }
+
+/* New entry button: round on phones so it hides as little of the register as possible */
+.fab { position: fixed; z-index: 35; right: 16px; bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 14px); display: grid; place-items: center; width: 56px; min-height: 56px; padding: 0; border-radius: 50%; box-shadow: var(--shadow-fab); }
+.fab .ic { width: 26px; height: 26px; }
+
+/* Wider screens: open the register to a two-page spread */
+@media (min-width: 720px) {
+  .months { display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: repeat(6, auto); grid-auto-flow: column; }
+  .months li:nth-child(6) { border-bottom: 0; }
+  .months li:nth-child(n+7) { border-left: 1px solid var(--rule); }
+  .ledger { grid-template-columns: repeat(4, 1fr); }
+  .figure--total { grid-column: auto; display: grid; justify-content: normal; align-items: normal; gap: 2px; padding: 14px 8px 12px; text-align: center; background: none; border-top: 0; border-left: 1px solid var(--rule); }
+  .figure--total + .figure, .figure--total { border-left: 1px solid var(--rule); }
+  .figure--total dd { font-size: clamp(1.75rem, 8vw, 2.25rem); }
+}
+@media (min-width: 960px) {
+  .fab { display: none; }
+}

@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedInAs(uid) { return request.auth != null && request.auth.uid == uid; }
+    function validEntry(data) {
+      return data.keys().hasAll(['year','month','date','type','remark','amount','celebrated'])
+        && data.year is string && data.year.matches('^[0-9]{4}$')
+        && data.month in ['January','February','March','April','May','June','July','August','September','October','November','December']
+        && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.amount is number && data.amount >= 0 && data.amount <= 10000000
+        && data.remark is string && data.remark.size() <= 500
+        && data.type is string && data.type.size() <= 80
+        && data.celebrated is bool;
+    }
+    match /users/{uid} {
+      allow read, delete: if signedInAs(uid);
+      allow create, update: if signedInAs(uid)
+        && (!request.resource.data.keys().hasAny(['name']) || (request.resource.data.name is string && request.resource.data.name.size() <= 80))
+        && (!request.resource.data.keys().hasAny(['diocese']) || (request.resource.data.diocese is string && request.resource.data.diocese.size() <= 120))
+        && (!request.resource.data.keys().hasAny(['parish']) || (request.resource.data.parish is string && request.resource.data.parish.size() <= 120));
+      match /entries/{entryId} {
+        allow read, delete: if signedInAs(uid);
+        allow create, update: if signedInAs(uid) && validEntry(request.resource.data);
+      }
+      match /massTypes/{typeId} { allow read, write: if signedInAs(uid); }
+      match /settings/{settingId} { allow read, write: if signedInAs(uid); }
+      match /{document=**} { allow read, write: if false; }
+    }
+    match /{document=**} { allow read, write: if false; }
+  }
+}

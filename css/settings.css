@@ -1,0 +1,11 @@
+/* Settings: grouped, single column */
+.settings { display: grid; gap: 28px; max-width: 600px; }
+.group > h2 { margin-bottom: 4px; font-size: 1.25rem; }
+.group > .sub { margin-bottom: 14px; }
+.group-body { padding: 16px; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet); }
+.group-body .field:last-child { margin-bottom: 0; }
+.group-body .btn + .btn { margin-top: 10px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.row + .row { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--rule); }
+.row p { font-weight: 600; }
+.row .sub { font-weight: 400; }

@@ -1,0 +1,86 @@
+name: mass_register
+description: "Mass Register - Parish Mass Intention Register Flutter Application"
+publish_to: 'none'
+
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.1
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # Retained for the generated Firebase options file during the transition;
+  # authentication and register data now use Supabase.
+  firebase_core: ^3.12.0
+
+  # Supabase backend (retained until new backend integration passes all tests)
+  supabase_flutter: ^2.18.3
+
+  # Backend HTTP client & secure token storage
+  http: ^1.2.2
+  flutter_secure_storage: ^9.2.2
+
+  # State Management & Navigation
+  flutter_riverpod: ^2.6.1
+  go_router: ^14.8.0
+
+  # Utilities & Local Storage
+  shared_preferences: ^2.3.5
+  intl: ^0.20.2
+  connectivity_plus: ^6.1.3
+
+  # PDF & Reporting
+  pdf: ^3.11.2
+  printing: ^5.13.2
+  share_plus: ^10.1.4
+  path_provider: ^2.1.5
+  url_launcher: ^6.3.3
+
+  # Notifications
+  flutter_local_notifications: ^18.0.1
+  timezone: ^0.10.0
+
+  # Icons
+  cupertino_icons: ^1.0.8
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+  flutter_launcher_icons: ^0.14.3
+
+flutter_launcher_icons:
+  android: "launcher_icon"
+  ios: true
+  image_path: "assets/icons/icon-512.png"
+  image_path_android: "assets/icons/icon-512.png"
+  image_path_ios: "assets/icons/icon-512.png"
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: "assets/icons/icon-512.png"
+  adaptive_icon_foreground_inset: 16
+  min_sdk_android: 21
+  remove_alpha_ios: true
+  background_color_ios: "#FFFFFF"
+
+flutter:
+  uses-material-design: true
+
+  assets:
+    - assets/icons/
+    - assets/fonts/
+    - assets/frs_kampany_wordmark.png
+
+  fonts:
+    - family: Newsreader
+      fonts:
+        - asset: assets/fonts/Newsreader-Regular.ttf
+
+    - family: Atkinson Hyperlegible Next
+      fonts:
+        - asset: assets/fonts/AtkinsonHyperlegible-Regular.ttf
+        - asset: assets/fonts/AtkinsonHyperlegible-Bold.ttf
+          weight: 600

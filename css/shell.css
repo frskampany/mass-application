@@ -1,0 +1,47 @@
+/* ==========================================================================
+   App shell: top bar, bottom tabs (phone) / left rail (desktop), page frame
+   ========================================================================== */
+.appbar { position: sticky; top: 0; z-index: 30; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: calc(10px + var(--safe-top)) 16px 10px; background: var(--paper); border-bottom: 1px solid var(--rule); }
+.who { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.avatar { display: grid; flex: none; place-items: center; width: 42px; height: 42px; border-radius: 50%; background: var(--wine); color: var(--on-wine); font: 600 1.25rem/1 var(--font-book); }
+.who-text { display: grid; min-width: 0; line-height: 1.25; }
+.who-text strong { overflow: hidden; font-size: 1rem; text-overflow: ellipsis; white-space: nowrap; }
+.who-text span { overflow: hidden; color: var(--ink-2); font-size: .875rem; text-overflow: ellipsis; white-space: nowrap; }
+
+#notificationBtn #notificationCount { position: absolute; top: -3px; right: -3px; display: none; min-width: 20px; height: 20px; padding: 0 5px; place-items: center; border: 2px solid var(--paper); border-radius: 10px; background: var(--wine); color: var(--on-wine); font-size: .6875rem; font-weight: 600; line-height: 1; }
+
+/* Bottom tabs */
+.tabbar { position: fixed; z-index: 40; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(3, 1fr); height: calc(var(--tabbar-h) + var(--safe-bottom)); padding-bottom: var(--safe-bottom); border-top: 1px solid var(--rule); background: var(--sheet); }
+.tabbar a, .tabbar button { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; border: 0; background: none; color: var(--ink-2); font-size: .8125rem; font-weight: 600; text-decoration: none; }
+.tabbar .ic { width: 24px; height: 24px; }
+.tabbar a[aria-current="page"] { color: var(--wine); }
+.tabbar a[aria-current="page"]::before { content: ""; position: absolute; top: 0; left: 50%; width: 32px; height: 3px; border-radius: 0 0 3px 3px; background: var(--wine); transform: translateX(-50%); }
+.tabbar a:active { background: var(--sheet-2); }
+.tabbar .rail-brand, .tabbar .rail-signout { display: none; }
+
+/* Page frame */
+.page { width: min(100%, 1040px); margin-inline: auto; padding: 20px 16px calc(var(--tabbar-h) + var(--safe-bottom) + 96px); }
+.page-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 8px 16px; margin-bottom: 18px; }
+.page-head .sub { margin-top: 4px; }
+@media (max-width: 719px) { .page-head .hide-sm { display: none; } .page-head { flex-wrap: nowrap; align-items: center; margin-bottom: 14px; } }
+.year-controls { display: flex; align-items: center; gap: 4px; }
+.year-controls select { width: auto; min-width: 104px; min-height: 44px; font: 600 1.125rem/1.2 var(--font-book); font-variant-numeric: lining-nums; }
+.new-entry-inline { display: none; }
+
+/* Desktop: left rail */
+@media (min-width: 960px) {
+  body.app { padding-left: 232px; }
+  .appbar { flex-direction: row-reverse; justify-content: flex-start; padding: 14px 32px; }
+  .appbar .who { margin-left: 8px; }
+  .tabbar { top: 0; right: auto; width: 232px; height: auto; grid-template-columns: none; align-content: start; gap: 4px; padding: 24px 14px 20px; border-top: 0; border-right: 1px solid var(--rule); background: var(--paper); }
+  .tabbar a, .tabbar button { flex-direction: row; justify-content: flex-start; gap: 14px; min-height: 48px; padding: 0 14px; border-radius: 10px; font-size: 1rem; }
+  .tabbar a[aria-current="page"] { background: var(--sheet); box-shadow: inset 0 0 0 1px var(--rule); }
+  .tabbar a[aria-current="page"]::before { top: 12px; bottom: 12px; left: 0; width: 3px; height: auto; border-radius: 0 3px 3px 0; transform: none; }
+  .tabbar .rail-brand { display: flex; gap: 10px; min-height: 0; margin-bottom: 14px; padding: 4px 8px 18px; border-bottom: 1px solid var(--rule); border-radius: 0; color: var(--ink); font: 600 1.3125rem/1.1 var(--font-book); white-space: nowrap; }
+  .rail-brand .ic { color: var(--wine); width: 28px; height: 28px; }
+  .tabbar .rail-signout { display: flex; margin-top: auto; }
+  .tabbar { display: flex; flex-direction: column; }
+  .page { padding: 28px 32px 72px; }
+  .new-entry-inline { display: inline-flex; margin-left: 8px; min-height: 44px; }
+  #toast { bottom: 28px; left: calc(50% + 116px); }
+}

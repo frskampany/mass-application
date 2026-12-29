@@ -1,0 +1,12 @@
+/* Reports: two clear choices, then the export sheet */
+.report-list { display: grid; gap: 12px; }
+.report-btn { display: grid; grid-template-columns: 48px 1fr 24px; align-items: center; gap: 14px; width: 100%; min-height: 76px; padding: 14px 16px; border: 1px solid var(--rule); border-radius: 10px; background: var(--sheet); text-align: left; transition: background .12s; }
+.report-btn:active { background: var(--sheet-2); }
+.report-btn__icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 10px; background: var(--sheet-2); color: var(--wine); }
+.report-btn__icon .ic { width: 26px; height: 26px; }
+.report-btn__content { display: grid; gap: 2px; }
+.report-btn__content strong { font: 600 1.1875rem/1.2 var(--font-book); }
+.report-btn__content small { color: var(--ink-2); font-size: .9375rem; }
+.report-btn .ic-chevron { color: var(--ink-2); }
+.section-title { margin: 28px 0 12px; font-size: 1.125rem; }
+@media (min-width: 720px) { .report-list { grid-template-columns: 1fr 1fr; } }

@@ -1,0 +1,16 @@
+/* ==========================================================================
+   Sign in / Create account: the cover of the register
+   ========================================================================== */
+body.auth { display: grid; align-content: start; justify-items: center; padding: max(28px, 7dvh) 16px calc(32px + var(--safe-bottom)); }
+.login-card { width: min(100%, 440px); padding: 28px 22px 24px; border: 1px solid var(--rule); border-top: 6px double var(--wine); border-radius: 4px 4px 12px 12px; background: var(--sheet); }
+.login-card .logo { margin-bottom: 24px; text-align: center; }
+.login-card .logo .ic { width: 40px; height: 40px; margin-bottom: 10px; color: var(--wine); }
+.login-card .logo h1 { font-size: clamp(2rem, 9vw, 2.5rem); }
+.login-card .logo p { margin-top: 6px; color: var(--ink-2); }
+.login-btn { width: 100%; margin-top: 4px; }
+.remember { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; margin: 4px 0 18px; }
+.remember label { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; font-weight: 400; }
+.remember input[type="checkbox"] { width: 22px; height: 22px; min-height: 0; accent-color: var(--wine); }
+.remember a { display: inline-flex; align-items: center; min-height: 44px; font-weight: 600; }
+.bottom { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--rule); color: var(--ink-2); text-align: center; }
+.bottom a { font-weight: 600; }
