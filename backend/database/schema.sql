@@ -100,10 +100,10 @@ CREATE TRIGGER trg_entries_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION public.set_updated_at();
 
-CREATE INDEX IF NOT EXISTS public.idx_entries_user_id ON public.entries (user_id);
-CREATE INDEX IF NOT EXISTS public.idx_entries_date ON public.entries (date);
-CREATE INDEX IF NOT EXISTS public.idx_entries_year_month ON public.entries (year, month);
-CREATE INDEX IF NOT EXISTS public.idx_entries_user_year_month ON public.entries (user_id, year, month);
+CREATE INDEX IF NOT EXISTS idx_entries_user_id ON public.entries (user_id);
+CREATE INDEX IF NOT EXISTS idx_entries_date ON public.entries (date);
+CREATE INDEX IF NOT EXISTS idx_entries_year_month ON public.entries (year, month);
+CREATE INDEX IF NOT EXISTS idx_entries_user_year_month ON public.entries (user_id, year, month);
 
 -- 3. Audit logs table
 CREATE TABLE IF NOT EXISTS public.audit_logs (
@@ -114,7 +114,7 @@ CREATE TABLE IF NOT EXISTS public.audit_logs (
   created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX IF NOT EXISTS public.idx_audit_logs_user_id ON public.audit_logs (user_id);
-CREATE INDEX IF NOT EXISTS public.idx_audit_logs_created_at ON public.audit_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_user_id ON public.audit_logs (user_id);
+CREATE INDEX IF NOT EXISTS idx_audit_logs_created_at ON public.audit_logs (created_at DESC);
 
 COMMIT;
