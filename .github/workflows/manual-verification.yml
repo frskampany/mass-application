@@ -25,6 +25,11 @@ jobs:
       - name: Install backend dependencies
         working-directory: backend
         run: npm ci
+      - name: Report npm security advisories
+        working-directory: backend
+        run: |
+          npm audit --json > /tmp/mass-register-npm-audit.json || true
+          node --input-type=module -e "import fs from 'node:fs'; const report = JSON.parse(fs.readFileSync('/tmp/mass-register-npm-audit.json', 'utf8')); for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) { console.log(name + ': severity=' + item.severity + ', direct=' + item.isDirect + ', fix=' + JSON.stringify(item.fixAvailable)); for (const via of item.via ?? []) if (typeof via === 'object') console.log('  advisory: ' + via.title + ' (' + via.range + ')'); } console.log('Totals: ' + JSON.stringify(report.metadata?.vulnerabilities ?? {}));"
       - name: Run backend test suite
         working-directory: backend
         run: >-
