@@ -106,8 +106,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                               ),
                             ),
                           ),
-                          validator: (value) => (value?.length ?? 0) < 6
-                              ? 'Use at least 6 characters.'
+                          validator: (value) => (value?.length ?? 0) < 8
+                              ? 'Use at least 8 characters.'
                               : null,
                         ),
                         const SizedBox(height: 16),
