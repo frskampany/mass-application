@@ -4107,7 +4107,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.mass_register_api_write_permits T
 -- newly-created role. Once ownership transfers are complete, remove those
 -- bootstrap memberships so the protected owner, API and worker roles have no
 -- unintended membership edges. This is deliberately before final ACL checks.
-DO $
+DO $$
 DECLARE
   v_neon_managed BOOLEAN;
 BEGIN
@@ -4119,7 +4119,7 @@ BEGIN
     EXECUTE pg_catalog.format('REVOKE %I FROM CURRENT_USER', 'mass_register_reconciliation_worker');
   END IF;
 END;
-$;
+$$;
 
 REVOKE ALL ON TABLE public.historical_reconciliation_operation_ledger,
   public.historical_reconciliation_designation_current,public.historical_reconciliation_designation_events,
