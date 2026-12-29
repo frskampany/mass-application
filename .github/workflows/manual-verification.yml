@@ -98,14 +98,26 @@ jobs:
         run: node scripts/rehearse-staged-migrations.js
       - name: Verify PostgreSQL version and expected base tables
         working-directory: backend
-        run: >-
-          node --input-type=module -e "import pg from 'pg';
+        run: |
+          node --input-type=module <<'NODE'
+          import pg from 'pg';
           const pool = new pg.Pool({ connectionString: process.env.TEST_DATABASE_URL });
           try {
             const version = await pool.query('SHOW server_version_num');
-            if (Number(version.rows[0].server_version_num) < 150000) throw new Error('PostgreSQL 15+ required');
-            const tables = await pool.query("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1::text[])", [['users','entries','audit_logs','mass_types','refresh_tokens']]);
-            const found = new Set(tables.rows.map(row => row.table_name));
-            for (const table of ['users','entries','audit_logs','mass_types','refresh_tokens']) if (!found.has(table)) throw new Error('Missing expected table: ' + table);
+            if (Number(version.rows[0].server_version_num) < 150000) {
+              throw new Error('PostgreSQL 15+ required');
+            }
+            const expected = ['users', 'entries', 'audit_logs', 'mass_types', 'refresh_tokens'];
+            const tables = await pool.query(
+              "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1::text[])",
+              [expected]
+            );
+            const found = new Set(tables.rows.map((row) => row.table_name));
+            for (const table of expected) {
+              if (!found.has(table)) throw new Error('Missing expected table: ' + table);
+            }
             process.stdout.write('PostgreSQL ' + version.rows[0].server_version_num + ': base schema verified\\n');
-          } finally { await pool.end(); }"
+          } finally {
+            await pool.end();
+          }
+          NODE
