@@ -63,7 +63,7 @@ jobs:
         run: |
           set -euo pipefail
           psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
-          DO $ BEGIN
+          DO $ci$ BEGIN
             IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_reconciliation_owner') THEN
               CREATE ROLE mass_register_reconciliation_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
             END IF;
@@ -73,7 +73,7 @@ jobs:
             IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_api') THEN
               CREATE ROLE mass_register_api NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
             END IF;
-          END $;
+          END $ci$;
           SQL
       - name: Rehearse protected reconciliation migration in isolated CI database
         working-directory: backend
