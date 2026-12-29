@@ -2387,6 +2387,12 @@ BEGIN
     );
   END LOOP;
 END $refs$;
+DO $trigger_bootstrap$
+BEGIN
+  EXECUTE pg_catalog.format(
+    'GRANT TRIGGER ON TABLE public.entries, public.mass_types TO %I', SESSION_USER
+  );
+END $trigger_bootstrap$;
 RESET ROLE;
 
 GRANT USAGE ON SCHEMA public TO mass_register_api;
@@ -2743,9 +2749,11 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_roles r
     WHERE r.rolcanlogin AND NOT r.rolsuper AND (
-      pg_catalog.has_table_privilege(r.oid,'public.entries','TRIGGER')
+      (r.oid <> pg_catalog.to_regrole(SESSION_USER)::OID AND (
+        pg_catalog.has_table_privilege(r.oid,'public.entries','TRIGGER')
+        OR pg_catalog.has_table_privilege(r.oid,'public.mass_types','TRIGGER')
+      ))
       OR pg_catalog.has_table_privilege(r.oid,'public.entries','TRUNCATE')
-      OR pg_catalog.has_table_privilege(r.oid,'public.mass_types','TRIGGER')
       OR pg_catalog.has_table_privilege(r.oid,'public.mass_types','TRUNCATE')
     )
   ) THEN
@@ -4479,6 +4487,14 @@ BEGIN
     END LOOP;
   END LOOP;
 END $$;
+
+-- Remove the migration-only trigger administration grant before commit.
+DO $trigger_cleanup$
+BEGIN
+  EXECUTE pg_catalog.format(
+    'REVOKE TRIGGER ON TABLE public.entries, public.mass_types FROM %I', SESSION_USER
+  );
+END $trigger_cleanup$;
 
 -- Revoke the migration-only REFERENCES grant after all foreign-key DDL and
 -- validation have completed. It is never committed as an application privilege.
