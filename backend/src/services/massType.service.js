@@ -196,16 +196,10 @@ export async function deleteMassType(parishId, id, dbOverride = null, actor = nu
   requireParishId(parishId);
   const db = resolveDb(dbOverride);
   await requireMassTypeSchema(db);
-  const client = await db.connect();
+  const client = await beginMassTypeWrite(db, true);
   let releaseError;
   try {
-    await client.query('BEGIN');
-    await client.query('SELECT pg_catalog.pg_advisory_xact_lock(741205, 92008)');
     await lockMassTypeActor(client, actor, parishId);
-    if (process.env.NODE_ENV === 'test') {
-      const waitingPid = await client.query('SELECT pg_backend_pid() AS pid');
-      testHooks._waitingPid = waitingPid.rows[0].pid;
-    }
     await authorizeMassTypeWrite(client, actor, parishId, id, 'DELETE');
     const lockRes = await client.query(
       `SELECT id, name, is_default FROM public.mass_types
