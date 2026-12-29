@@ -30,6 +30,9 @@ jobs:
         run: |
           npm audit --json > /tmp/mass-register-npm-audit.json || true
           node --input-type=module -e "import fs from 'node:fs'; const report = JSON.parse(fs.readFileSync('/tmp/mass-register-npm-audit.json', 'utf8')); for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) { console.log(name + ': severity=' + item.severity + ', direct=' + item.isDirect + ', fix=' + JSON.stringify(item.fixAvailable)); for (const via of item.via ?? []) if (typeof via === 'object') console.log('  advisory: ' + via.title + ' (' + via.range + ')'); } console.log('Totals: ' + JSON.stringify(report.metadata?.vulnerabilities ?? {}));"
+      - name: Enforce clean npm audit
+        working-directory: backend
+        run: npm audit --audit-level=low
       - name: Run backend test suite
         working-directory: backend
         run: >-
@@ -121,6 +124,3 @@ jobs:
             await pool.end();
           }
           NODE
-      - name: Run complete backend suite against disposable PostgreSQL 15
-        working-directory: backend
-        run: npm test
