@@ -2373,11 +2373,19 @@ REVOKE ALL PRIVILEGES ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
 -- revoke it before commit; the API and worker never receive this privilege.
 SET LOCAL ROLE mass_register_reconciliation_owner;
 DO $refs$
+DECLARE rel RECORD;
 BEGIN
-  EXECUTE pg_catalog.format(
-    'GRANT REFERENCES ON public.users, public.parishes, public.entries, public.mass_types, public.refresh_tokens, public.invitations TO %I',
-    SESSION_USER
-  );
+  FOR rel IN
+    SELECT n.nspname, c.relname
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind IN ('r','p')
+      AND c.relowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=CURRENT_USER)
+  LOOP
+    EXECUTE pg_catalog.format(
+      'GRANT REFERENCES ON TABLE %I.%I TO %I', rel.nspname, rel.relname, SESSION_USER
+    );
+  END LOOP;
 END $refs$;
 RESET ROLE;
 
@@ -4471,11 +4479,19 @@ END $$;
 -- Revoke the migration-only REFERENCES grant after all foreign-key DDL and
 -- validation have completed. It is never committed as an application privilege.
 DO $refs_cleanup$
+DECLARE rel RECORD;
 BEGIN
-  EXECUTE pg_catalog.format(
-    'REVOKE REFERENCES ON public.users, public.parishes, public.entries, public.mass_types, public.refresh_tokens, public.invitations FROM %I',
-    SESSION_USER
-  );
+  FOR rel IN
+    SELECT n.nspname, c.relname
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind IN ('r','p')
+      AND c.relowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=CURRENT_USER)
+  LOOP
+    EXECUTE pg_catalog.format(
+      'REVOKE REFERENCES ON TABLE %I.%I FROM %I', rel.nspname, rel.relname, SESSION_USER
+    );
+  END LOOP;
 END $refs_cleanup$;
 
 RESET ROLE;
