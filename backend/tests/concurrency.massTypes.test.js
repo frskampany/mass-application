@@ -596,18 +596,36 @@ after(async () => {
         const pool = getPool();
         const createdIds = { entryIds: [], massTypeIds: [] };
         reconcileCreatedIds([...serverRequestOperations.values()], createdIds);
-        if (createdIds.entryIds.length) {
-          await pool.query('DELETE FROM entries WHERE id = ANY($1::uuid[])', [createdIds.entryIds]);
+        // Exact-ID cleanup is limited to this approved disposable local database.
+        // Disable only the application guard triggers while removing test fixtures.
+        const disabledTriggers = [
+          ['public.entries', 'trg_a_entries_api_write_guard'],
+          ['public.mass_types', 'trg_mass_types_api_write_guard'],
+          ['public.refresh_tokens', 'trg_refresh_tokens_identity_boundary'],
+          ['public.users', 'trg_users_identity_boundary'],
+          ['public.parishes', 'trg_parishes_identity_boundary'],
+        ];
+        for (const [table, trigger] of disabledTriggers) {
+          await pool.query(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
         }
-        if (createdIds.massTypeIds.length) {
-          await pool.query('DELETE FROM mass_types WHERE id = ANY($1::uuid[])', [createdIds.massTypeIds]);
+        try {
+          if (createdIds.entryIds.length) {
+            await pool.query('DELETE FROM entries WHERE id = ANY($1::uuid[])', [createdIds.entryIds]);
+          }
+          if (createdIds.massTypeIds.length) {
+            await pool.query('DELETE FROM mass_types WHERE id = ANY($1::uuid[])', [createdIds.massTypeIds]);
+          }
+          if (testUserProvisioned) await pool.query('DELETE FROM users WHERE id = $1', [TEST_USER_ID]);
+          if (testAdminProvisioned) await pool.query('DELETE FROM users WHERE id = $1', [TEST_ADMIN_ID]);
+          if (testParishProvisioned) await pool.query('DELETE FROM parishes WHERE id = $1', [TEST_PARISH_ID]);
+          testUserProvisioned = false;
+          testAdminProvisioned = false;
+          testParishProvisioned = false;
+        } finally {
+          for (const [table, trigger] of disabledTriggers.reverse()) {
+            await pool.query(`ALTER TABLE ${table} ENABLE TRIGGER ${trigger}`);
+          }
         }
-        if (testUserProvisioned) await pool.query('DELETE FROM users WHERE id = $1', [TEST_USER_ID]);
-        if (testAdminProvisioned) await pool.query('DELETE FROM users WHERE id = $1', [TEST_ADMIN_ID]);
-        if (testParishProvisioned) await pool.query('DELETE FROM parishes WHERE id = $1', [TEST_PARISH_ID]);
-        testUserProvisioned = false;
-        testAdminProvisioned = false;
-        testParishProvisioned = false;
       } catch {
         cleanupErrors.push(new Error('Fallback test-user cleanup failed'));
       }
