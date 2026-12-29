@@ -622,24 +622,24 @@ CREATE TABLE public.historical_reconciliation_export_audit_events (
   CHECK (pg_catalog.isfinite(occurred_at))
 );
 
-CREATE INDEX public.historical_reconciliation_reviewer_scope_idx
+CREATE INDEX historical_reconciliation_reviewer_scope_idx
   ON public.historical_reconciliation_reviewer_events (reviewer_user_id, parish_id, occurred_at DESC);
-CREATE INDEX public.historical_reconciliation_batch_parish_idx
+CREATE INDEX historical_reconciliation_batch_parish_idx
   ON public.historical_reconciliation_batches (parish_id, created_at DESC);
-CREATE INDEX public.historical_reconciliation_batch_events_lookup_idx
+CREATE INDEX historical_reconciliation_batch_events_lookup_idx
   ON public.historical_reconciliation_batch_events (batch_id, batch_version, occurred_at);
-CREATE INDEX public.historical_reconciliation_decisions_scope_idx
+CREATE INDEX historical_reconciliation_decisions_scope_idx
   ON public.historical_reconciliation_decisions (parish_id, batch_id, batch_version, entry_id);
-CREATE INDEX public.historical_reconciliation_decisions_reviewer_idx
+CREATE INDEX historical_reconciliation_decisions_reviewer_idx
   ON public.historical_reconciliation_decisions (reviewer_user_id, reviewed_at DESC);
-CREATE INDEX public.historical_reconciliation_decisions_target_idx
+CREATE INDEX historical_reconciliation_decisions_target_idx
   ON public.historical_reconciliation_decisions (target_mass_type_id, parish_id)
   WHERE target_mass_type_id IS NOT NULL;
-CREATE INDEX public.historical_reconciliation_progress_pending_idx
+CREATE INDEX historical_reconciliation_progress_pending_idx
   ON public.historical_reconciliation_application_progress (batch_id, batch_version, applied_at);
-CREATE INDEX public.historical_reconciliation_proofs_decision_idx
+CREATE INDEX historical_reconciliation_proofs_decision_idx
   ON public.historical_reconciliation_application_proofs (decision_id, batch_id, batch_version);
-CREATE INDEX public.historical_reconciliation_export_audit_scope_idx
+CREATE INDEX historical_reconciliation_export_audit_scope_idx
   ON public.historical_reconciliation_export_audit_events (parish_id, actor_user_id, occurred_at DESC);
 
 -- All ledger/event records are append-only. Corrections require a new event or
@@ -1489,7 +1489,7 @@ CREATE TABLE public.identity_mutation_proofs (
   CHECK (consumed_at IS NULL OR pg_catalog.isfinite(consumed_at))
 );
 
-CREATE UNIQUE INDEX public.identity_mutation_proofs_one_pending_idx
+CREATE UNIQUE INDEX identity_mutation_proofs_one_pending_idx
   ON public.identity_mutation_proofs
      (transaction_id, backend_pid, target_relation, target_operation, target_id)
   WHERE consumed_at IS NULL;
@@ -2774,7 +2774,7 @@ CREATE TABLE public.historical_reconciliation_designation_current (
   PRIMARY KEY (parish_id, designation_type, target_user_id),
   CHECK (pg_catalog.isfinite(changed_at))
 );
-CREATE UNIQUE INDEX public.historical_reconciliation_one_coordinator_uq
+CREATE UNIQUE INDEX historical_reconciliation_one_coordinator_uq
   ON public.historical_reconciliation_designation_current(parish_id)
   WHERE designation_type = 'coordinator' AND active;
 
@@ -2789,7 +2789,7 @@ CREATE TABLE public.historical_reconciliation_designation_events (
   occurred_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.clock_timestamp(),
   CHECK (pg_catalog.isfinite(occurred_at))
 );
-CREATE INDEX public.historical_reconciliation_designation_history_idx
+CREATE INDEX historical_reconciliation_designation_history_idx
   ON public.historical_reconciliation_designation_events(parish_id,designation_type,target_user_id,occurred_at DESC);
 
 CREATE TABLE public.historical_reconciliation_batch_participants (
@@ -2814,7 +2814,7 @@ CREATE TABLE public.historical_reconciliation_selections (
   CHECK (snapshot_sha256 = public.historical_entry_type_snapshot_hash(original_type)),
   CHECK (pg_catalog.isfinite(selected_at))
 );
-CREATE INDEX public.historical_reconciliation_selection_scope_idx
+CREATE INDEX historical_reconciliation_selection_scope_idx
   ON public.historical_reconciliation_selections(parish_id,batch_id,batch_version,entry_id);
 
 CREATE TABLE public.historical_reconciliation_lifecycle_events (
@@ -2829,7 +2829,7 @@ CREATE TABLE public.historical_reconciliation_lifecycle_events (
   FOREIGN KEY (batch_id,batch_version) REFERENCES public.historical_reconciliation_batches(batch_id,batch_version) ON DELETE RESTRICT,
   CHECK (pg_catalog.isfinite(occurred_at))
 );
-CREATE INDEX public.historical_reconciliation_lifecycle_scope_idx
+CREATE INDEX historical_reconciliation_lifecycle_scope_idx
   ON public.historical_reconciliation_lifecycle_events(batch_id,batch_version,occurred_at);
 
 -- A revoked rollback operator is never overwritten in the participant ledger.
@@ -2850,7 +2850,7 @@ CREATE TABLE public.historical_reconciliation_rollback_operator_replacement_even
   CHECK (previous_operator_user_id <> replacement_operator_user_id),
   CHECK (pg_catalog.isfinite(occurred_at))
 );
-CREATE INDEX public.historical_reconciliation_rollback_replacement_latest_idx
+CREATE INDEX historical_reconciliation_rollback_replacement_latest_idx
   ON public.historical_reconciliation_rollback_operator_replacement_events(batch_id,batch_version,occurred_at DESC,replacement_id DESC);
 
 -- Ordinary API writes receive a one-row, one-operation permit only after the
@@ -2877,7 +2877,7 @@ CREATE TABLE public.mass_register_api_write_permits (
   CHECK (consumed_at IS NULL OR pg_catalog.isfinite(consumed_at)),
   CHECK (pg_catalog.isfinite(created_at))
 );
-CREATE UNIQUE INDEX public.mass_register_api_write_permit_once_idx
+CREATE UNIQUE INDEX mass_register_api_write_permit_once_idx
   ON public.mass_register_api_write_permits(transaction_id,backend_pid,target_relation,target_operation,target_id);
 
 CREATE TABLE public.historical_reconciliation_transition_permits (
@@ -2900,7 +2900,7 @@ CREATE TABLE public.historical_reconciliation_transition_permits (
   FOREIGN KEY (new_mass_type_id,parish_id) REFERENCES public.mass_types(id,parish_id) ON DELETE RESTRICT,
   CHECK (snapshot_sha256 = public.historical_entry_type_snapshot_hash(original_type))
 );
-CREATE UNIQUE INDEX public.historical_reconciliation_transition_per_entry_tx_uq
+CREATE UNIQUE INDEX historical_reconciliation_transition_per_entry_tx_uq
   ON public.historical_reconciliation_transition_permits(transaction_id,backend_pid,entry_id);
 
 CREATE FUNCTION public.consume_mass_register_api_write_permit()
