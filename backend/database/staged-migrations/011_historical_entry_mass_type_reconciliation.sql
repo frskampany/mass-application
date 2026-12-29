@@ -2682,8 +2682,12 @@ BEGIN
     RAISE EXCEPTION 'A non-superuser LOGIN role owns an identity table and could bypass trigger administration';
   END IF;
 
+  -- The current migrator temporarily SETs the protected owner role so it can
+  -- transfer ownership. Its effective grants are checked again after that
+  -- temporary membership is revoked immediately before COMMIT.
   FOR role_row IN SELECT r.oid, r.rolname FROM pg_catalog.pg_roles r
                   WHERE r.rolcanlogin AND NOT r.rolsuper
+                    AND r.oid <> pg_catalog.current_user::pg_catalog.regrole
   LOOP
     IF EXISTS (
       SELECT 1 FROM (VALUES
@@ -4467,7 +4471,50 @@ BEGIN
     );
   END IF;
 END;
-$$;
+$;
+
+-- Recheck every non-superuser LOGIN after removing the migrator's temporary
+-- SET membership. No LOGIN may retain direct identity-table DML or guard bypass.
+DO $
+DECLARE role_row RECORD;
+BEGIN
+  FOR role_row IN
+    SELECT oid, rolname FROM pg_catalog.pg_roles
+    WHERE rolcanlogin AND NOT rolsuper
+  LOOP
+    IF EXISTS (
+      SELECT 1 FROM (VALUES
+        ('public.users'::pg_catalog.regclass),
+        ('public.parishes'::pg_catalog.regclass),
+        ('public.refresh_tokens'::pg_catalog.regclass),
+        ('public.invitations'::pg_catalog.regclass),
+        ('public.identity_mutation_proofs'::pg_catalog.regclass)
+      ) AS rels(relation_oid)
+      WHERE pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'INSERT')
+         OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'UPDATE')
+         OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'DELETE')
+         OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'TRUNCATE')
+         OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'TRIGGER')
+         OR pg_catalog.has_any_column_privilege(role_row.oid, rels.relation_oid, 'INSERT')
+         OR pg_catalog.has_any_column_privilege(role_row.oid, rels.relation_oid, 'UPDATE')
+         OR (rels.relation_oid = 'public.identity_mutation_proofs'::pg_catalog.regclass AND (
+           pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'SELECT')
+           OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'REFERENCES')
+           OR pg_catalog.has_any_column_privilege(role_row.oid, rels.relation_oid, 'SELECT')
+           OR pg_catalog.has_any_column_privilege(role_row.oid, rels.relation_oid, 'REFERENCES')
+         ))
+    ) THEN
+      RAISE EXCEPTION 'LOGIN role % retains direct identity-table DML after bootstrap cleanup', role_row.rolname;
+    END IF;
+    IF pg_catalog.has_table_privilege(role_row.oid, 'public.entries', 'TRIGGER')
+       OR pg_catalog.has_table_privilege(role_row.oid, 'public.entries', 'TRUNCATE')
+       OR pg_catalog.has_table_privilege(role_row.oid, 'public.mass_types', 'TRIGGER')
+       OR pg_catalog.has_table_privilege(role_row.oid, 'public.mass_types', 'TRUNCATE') THEN
+      RAISE EXCEPTION 'LOGIN role % can bypass entry or Mass Type row guards after bootstrap cleanup', role_row.rolname;
+    END IF;
+  END LOOP;
+END;
+$;
 
 INSERT INTO public.staged_migration_completions (migration_key, completed_at)
 VALUES ('011_historical_entry_mass_type_reconciliation', pg_catalog.now())
