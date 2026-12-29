@@ -491,6 +491,496 @@ async function cleanupCreated(token, createdIds, pendingRequests) {
   return { errors, safe: true, complete: true };
 }
 
+beforeEach, describe, it } from 'node:test';
+
+// The service modules create their mutable test hooks when they are imported.
+process.env.NODE_ENV = 'test';
+
+const [{ createApp }, { createTestJwtConfig, signTestAccessToken }, { testHooks: entryHooks }, { testHooks: massHooks }, database] =
+  await Promise.all([
+    import('../src/app.js'),
+    import('./helpers/testJwtConfig.js'),
+    import('../src/services/entry.service.js'),
+    import('../src/services/massType.service.js'),
+    import('../src/config/database.js'),
+  ]);
+
+const { initPool, getPool, closePool } = database;
+const TEST_JWT_CONFIG = createTestJwtConfig({ jwtLegacyHs256Enabled: false });
+const TEST_ADMIN_SESSION_ID = randomUUID();
+const TEST_USER_SESSION_ID = randomUUID();
+const HOOK_TIMEOUT_MS = 5_000;
+const HTTP_TIMEOUT_MS = 15_000;
+const REQUEST_SETTLE_TIMEOUT_MS = HTTP_TIMEOUT_MS + 2_000;
+const SERVER_OPERATION_TIMEOUT_MS = 20_000;
+const LOCK_POLL_QUERY_TIMEOUT_MS = 1_000;
+const SERVER_START_TIMEOUT_MS = 5_000;
+const SERVER_CLOSE_TIMEOUT_MS = 3_000;
+const SERVER_FORCE_CLOSE_TIMEOUT_MS = 3_000;
+const POOL_CLOSE_TIMEOUT_MS = 5_000;
+const MAX_CAPTURED_RESPONSE_BYTES = 64 * 1024;
+const MAX_RESPONSE_ERROR_EXCERPT_CHARS = 240;
+let app;
+let server;
+let baseUrl;
+let serverClosePromise;
+let fixturePool;
+let requestSequence = 0;
+let hookResetSafe = true;
+const TEST_USER_ID = randomUUID();
+const TEST_ADMIN_ID = randomUUID();
+const TEST_PARISH_ID = randomUUID();
+const TEST_USER_EMAIL = `concurrency-${TEST_USER_ID}@example.test`;
+const TEST_ADMIN_EMAIL = `concurrency-admin-${TEST_ADMIN_ID}@example.test`;
+let testUserProvisioned = false;
+let testAdminProvisioned = false;
+let testParishProvisioned = false;
+const serverRequestOperations = new Map();
+
+/** Initialise a test‑only pool using the approved TEST_DATABASE_URL. */
+function initTestPool() {
+  const testUrl = process.env.TEST_DATABASE_URL;
+  const approved = process.env.APPROVED_TEST_DB_URL;
+  if (!testUrl || !approved) {
+    console.error('TEST_DATABASE_URL and APPROVED_TEST_DB_URL are required; aborting concurrency tests');
+    process.exit(1);
+  }
+  if (testUrl !== approved) {
+    console.error('TEST_DATABASE_URL does not match approved test database – aborting');
+    process.exit(1);
+  }
+
+  let parsedUrl;
+  try {
+    if (
+      /[\u0000-\u0020\u007f\\]/.test(testUrl) ||
+      /%(?![0-9a-f]{2})/i.test(testUrl) ||
+      testUrl.includes('?') ||
+      testUrl.includes('#')
+    ) {
+      throw new Error('ambiguous URL');
+    }
+    parsedUrl = new URL(testUrl);
+  } catch {
+    console.error('TEST_DATABASE_URL is malformed; aborting concurrency tests');
+    process.exit(1);
+  }
+
+  const hostname = parsedUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (
+    parsedUrl.href !== testUrl ||
+    !['postgres:', 'postgresql:'].includes(parsedUrl.protocol) ||
+    parsedUrl.username !== (process.env.TEST_DATABASE_USER ?? 'mass_register_test_user') ||
+    parsedUrl.password === '' ||
+    hostname !== '127.0.0.1' ||
+    parsedUrl.port !== '5432' ||
+    parsedUrl.pathname !== '/mass_register_test' ||
+    parsedUrl.search !== '' ||
+    parsedUrl.hash !== ''
+  ) {
+    console.error('Concurrency tests require an unambiguous local mass_register_test URL without query parameters; aborting');
+    process.exit(1);
+  }
+
+  // Initialise the singleton pool with the test URL (no fallback to DATABASE_URL).
+  const pool = initPool(testUrl, 'test');
+  if (!pool) {
+    console.error('Failed to initialise test DB pool – aborting');
+    process.exit(1);
+  }
+  return pool;
+}
+
+/** Privileged connection is restricted to exact fixture seed/cleanup on CI PostgreSQL. */
+function initFixturePool() {
+  const fixtureUrl = process.env.TEST_FIXTURE_DATABASE_URL;
+  const approved = process.env.APPROVED_TEST_FIXTURE_DATABASE_URL;
+  if (!fixtureUrl || fixtureUrl !== approved) {
+    throw new Error('An approved disposable fixture database URL is required');
+  }
+  const parsed = new URL(fixtureUrl);
+  if (
+    parsed.protocol !== 'postgresql:' ||
+    parsed.username !== 'mass_register_test_user' ||
+    parsed.hostname !== '127.0.0.1' ||
+    parsed.port !== '5432' ||
+    parsed.pathname !== '/mass_register_test' ||
+    parsed.search || parsed.hash
+  ) {
+    throw new Error('Fixture database must be the approved local disposable PostgreSQL database');
+  }
+  return new pg.Pool({ connectionString: fixtureUrl });
+}
+
+function request(method, path, token, body) {
+  const requestId = `mass-register-concurrency-${++requestSequence}`;
+  let resolveServerCompletion;
+  const serverCompletion = new Promise((resolve) => {
+    resolveServerCompletion = resolve;
+  });
+  const operation = {
+    requestId,
+    method,
+    path,
+    serverStarted: false,
+    serverCompleted: false,
+    serverStatusCode: null,
+    responseBody: null,
+    clientSettled: false,
+    serverCompletion,
+    resolveServerCompletion,
+  };
+  serverRequestOperations.set(requestId, operation);
+
+  operation.clientPromise = fetch(`${baseUrl}${path}`, {
+    method,
+    signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Mass-Register-Test-Request': requestId,
+      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  }).then(async (response) => {
+    const contentType = response.headers.get('content-type') ?? '';
+    const responseText = await response.text();
+    if (!/\bjson\b/i.test(contentType)) {
+      throw new Error(
+        `Expected JSON response (HTTP ${response.status}, ${contentType || 'no content type'}): ${sanitizeResponseExcerpt(responseText)}`
+      );
+    }
+
+    try {
+      return { statusCode: response.status, body: JSON.parse(responseText) };
+    } catch {
+      throw new Error(
+        `Invalid JSON response (HTTP ${response.status}): ${sanitizeResponseExcerpt(responseText)}`
+      );
+    }
+  });
+  operation.clientOutcome = operation.clientPromise.then(
+    (value) => {
+      operation.clientSettled = true;
+      return { ok: true, value };
+    },
+    (error) => {
+      operation.clientSettled = true;
+      return { ok: false, error };
+    }
+  );
+  return operation;
+}
+
+function sanitizeResponseExcerpt(value) {
+  return String(value)
+    .replace(/postgres(?:ql)?:\/\/[^\s"'<>]+/gi, '[connection string redacted]')
+    .replace(/\bBearer\s+[^\s"'<>]+/gi, 'Bearer [redacted]')
+    .replace(/((?:password|token|secret|authorization|cookie)(?:_hash)?\s*[=:]\s*)["']?[^"'&,}\s<>]+/gi, '$1[redacted]')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, MAX_RESPONSE_ERROR_EXCERPT_CHARS);
+}
+
+/** Helper to create a mass type via API – unique per test. */
+async function createMassType(token, baseName, createdIds, pendingRequests) {
+  const uniqueName = `${baseName}-${Date.now()}-${Math.random().toString(36).substring(2, 8)}`;
+  const pending = request('POST', '/api/mass-types', token, { name: uniqueName });
+  pendingRequests.push(pending);
+  const res = await pending.clientPromise;
+  assert.strictEqual(res.statusCode, 201, `Create mass type ${uniqueName} failed`);
+  const massType = res.body.massType;
+  assert.ok(massType?.id, 'Create mass type response must include its ID');
+  createdIds.massTypeIds.push(massType.id);
+  return { id: massType.id, name: massType.name };
+}
+
+/** Helper to delete a mass type via API. */
+function deleteMassType(token, id, pendingRequests) {
+  const pending = request('DELETE', `/api/mass-types/${id}`, token);
+  pendingRequests.push(pending);
+  return pending;
+}
+
+/** Helper to create an entry via API and retain its exact ID for cleanup. */
+function createEntry(token, payload, createdIds, pendingRequests) {
+  const pending = request('POST', '/api/entries', token, payload);
+  pending.clientPromise.then(
+    (res) => {
+      if (res.statusCode === 201 && res.body.entry?.id) {
+        createdIds.entryIds.push(res.body.entry.id);
+      }
+    },
+    () => {}
+  );
+  pendingRequests.push(pending);
+  return pending;
+}
+
+function adminToken() {
+  return signTestAccessToken({ id: TEST_ADMIN_ID, role: 'admin' }, TEST_JWT_CONFIG, TEST_ADMIN_SESSION_ID);
+}
+
+function userToken() {
+  return signTestAccessToken({ id: TEST_USER_ID, role: 'user' }, TEST_JWT_CONFIG, TEST_USER_SESSION_ID);
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function withTimeout(promise, timeoutMs, label) {
+  let timer;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out waiting for ${label}`)), timeoutMs);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function waitForPid(hooks, key, label, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs;
+  while (hooks[key] === undefined || hooks[key] === null) {
+    if (Date.now() >= deadline) {
+      throw new Error(`Timed out waiting for ${label}`);
+    }
+    await delay(10);
+  }
+  return hooks[key];
+}
+
+/** Wait until the waiting backend PID is blocked by the expected holder PID. */
+async function waitForBlock(waitingPid, holderPid, timeoutMs = 5000) {
+  const pool = getPool();
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) return false;
+    const { rows } = await withTimeout(
+      pool.query('SELECT pg_blocking_pids($1) AS blockers', [waitingPid]),
+      Math.min(LOCK_POLL_QUERY_TIMEOUT_MS, remainingMs),
+      'PostgreSQL blocker query; lock detection failed'
+    );
+    const blockers = rows[0]?.blockers ?? [];
+    if (blockers.some((pid) => Number(pid) === Number(holderPid))) {
+      return true;
+    }
+    await delay(50);
+  }
+  return false;
+}
+
+async function settleTrackedRequests(operations) {
+  const errors = [];
+  try {
+    const outcomes = await withTimeout(
+      Promise.all(operations.map((operation) => operation.clientOutcome)),
+      REQUEST_SETTLE_TIMEOUT_MS,
+      'client HTTP request settlement'
+    );
+    for (const outcome of outcomes) {
+      if (!outcome.ok) errors.push(outcome.error);
+    }
+  } catch (error) {
+    errors.push(error);
+  }
+
+  const unfinishedServerWork = operations.filter(
+    (operation) => operation.serverStarted && !operation.serverCompleted
+  );
+  if (unfinishedServerWork.length) {
+    try {
+      await withTimeout(
+        Promise.all(unfinishedServerWork.map((operation) => operation.serverCompletion)),
+        SERVER_OPERATION_TIMEOUT_MS,
+        'server-side HTTP operation completion'
+      );
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+
+  const safe = operations.every(
+    (operation) => operation.serverCompleted
+  );
+  if (!safe) {
+    errors.push(
+      new Error('Server-side completion could not be confirmed; exact-ID cleanup was skipped')
+    );
+  }
+  return { errors, safe };
+}
+
+function reconcileCreatedIds(operations, createdIds) {
+  const addUnique = (ids, id) => {
+    if (id && !ids.includes(id)) ids.push(id);
+  };
+  for (const operation of operations) {
+    if (!operation.serverCompleted) continue;
+    if (operation.method === 'POST' && operation.path === '/api/mass-types') {
+      addUnique(createdIds.massTypeIds, operation.responseBody?.massType?.id);
+    }
+    if (operation.method === 'POST' && operation.path === '/api/entries') {
+      addUnique(createdIds.entryIds, operation.responseBody?.entry?.id);
+    }
+  }
+}
+
+async function closeServerReliably(target) {
+  if (!target) return;
+  if (serverClosePromise) return serverClosePromise;
+
+  serverClosePromise = (async () => {
+    let closeError;
+    const closed = new Promise((resolve) => {
+      try {
+        target.close((error) => {
+          closeError = error;
+          resolve();
+        });
+      } catch (error) {
+        closeError = error;
+        resolve();
+      }
+    });
+
+    try {
+      await withTimeout(closed, SERVER_CLOSE_TIMEOUT_MS, 'graceful HTTP server close');
+    } catch (gracefulError) {
+      if (typeof target.closeAllConnections !== 'function') {
+        throw new AggregateError(
+          [gracefulError, new Error('This Node.js server does not support closeAllConnections()')],
+          'HTTP server could not be closed reliably'
+        );
+      }
+      target.closeAllConnections();
+      try {
+        await withTimeout(closed, SERVER_FORCE_CLOSE_TIMEOUT_MS, 'forced HTTP server close');
+      } catch (forcedError) {
+        throw new AggregateError(
+          [gracefulError, forcedError],
+          'HTTP server remained open after forced connection close'
+        );
+      }
+    }
+
+    // A failed listen is already closed; all other close errors are teardown failures.
+    if (closeError && closeError.code !== 'ERR_SERVER_NOT_RUNNING') throw closeError;
+  })();
+
+  return serverClosePromise;
+}
+
+function trackExpressRequestCompletion(target) {
+  target.prependListener('request', (req, res) => {
+    const requestId = req.headers['x-mass-register-test-request'];
+    const operation = serverRequestOperations.get(requestId);
+    if (!operation) return;
+
+    operation.serverStarted = true;
+    const responseChunks = [];
+    let capturedBytes = 0;
+    let responseTruncated = false;
+    res.once('finish', () => {
+      operation.serverStatusCode = res.statusCode;
+      const contentType = String(res.getHeader('content-type') ?? '');
+      if (!responseTruncated && /\bjson\b/i.test(contentType)) {
+        try {
+          const responseBody = JSON.parse(Buffer.concat(responseChunks).toString('utf8'));
+          const previousWasSuccessful =
+            operation.responseStatusCode >= 200 && operation.responseStatusCode < 300;
+          const currentIsSuccessful = res.statusCode >= 200 && res.statusCode < 300;
+          if (!previousWasSuccessful || currentIsSuccessful) {
+            operation.responseBody = responseBody;
+            operation.responseStatusCode = res.statusCode;
+          }
+        } catch {
+          // The client helper reports malformed or non-JSON responses separately.
+        }
+      }
+      operation.serverCompleted = true;
+      operation.resolveServerCompletion();
+    });
+
+    const originalEnd = res.end;
+    res.end = function captureResponseEnd(...args) {
+      const [chunk, encoding] = args;
+      if (chunk !== undefined && chunk !== null && capturedBytes < MAX_CAPTURED_RESPONSE_BYTES) {
+        let bytes;
+        if (typeof chunk === 'string') {
+          bytes = Buffer.from(chunk, typeof encoding === 'string' ? encoding : 'utf8');
+        } else if (Buffer.isBuffer(chunk) || ArrayBuffer.isView(chunk)) {
+          bytes = Buffer.from(chunk);
+        }
+
+        if (bytes) {
+          const remainingBytes = MAX_CAPTURED_RESPONSE_BYTES - capturedBytes;
+          const captured = bytes.subarray(0, remainingBytes);
+          responseChunks.push(captured);
+          capturedBytes += captured.length;
+          if (captured.length < bytes.length) responseTruncated = true;
+        }
+      }
+      try {
+        return originalEnd.apply(this, args);
+      } finally {
+        operation.serverStatusCode = res.statusCode;
+      }
+    };
+  });
+}
+
+function releaseHooks() {
+  entryHooks.releaseShare?.();
+  massHooks.releaseUpdate?.();
+}
+
+function releaseAndResetHooks() {
+  releaseHooks();
+  if (hookResetSafe) {
+    entryHooks.reset();
+    massHooks.reset();
+  }
+}
+
+async function cleanupCreated(token, createdIds, pendingRequests) {
+  const errors = [];
+
+  // Entries reference mass types by name, so remove entries first.
+  for (const id of createdIds.entryIds) {
+    const operation = request('DELETE', `/api/entries/${id}`, token);
+    pendingRequests.push(operation);
+    const settled = await settleTrackedRequests([operation]);
+    errors.push(...settled.errors);
+    if (!settled.safe) return { errors, safe: false, complete: false };
+    const statusCode = operation.serverStatusCode;
+    if (statusCode !== 200 && statusCode !== 404) {
+      errors.push(new Error(`Entry cleanup failed for ID ${id} (HTTP ${statusCode ?? 'unknown'})`));
+      return { errors, safe: true, complete: false };
+    }
+  }
+
+  for (const id of createdIds.massTypeIds) {
+    const operation = request('DELETE', `/api/mass-types/${id}`, adminToken());
+    pendingRequests.push(operation);
+    const settled = await settleTrackedRequests([operation]);
+    errors.push(...settled.errors);
+    if (!settled.safe) return { errors, safe: false, complete: false };
+    const statusCode = operation.serverStatusCode;
+    if (statusCode !== 200 && statusCode !== 404) {
+      errors.push(new Error(`Mass type cleanup failed for ID ${id} (HTTP ${statusCode ?? 'unknown'})`));
+    }
+  }
+
+  return { errors, safe: true, complete: true };
+}
+
 before(async () => {
   initTestPool();
 
