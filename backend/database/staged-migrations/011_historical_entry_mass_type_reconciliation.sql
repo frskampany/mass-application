@@ -4300,6 +4300,10 @@ BEGIN
   FOR v_login IN
     SELECT oid,rolname FROM pg_catalog.pg_roles
     WHERE rolcanlogin AND NOT rolsuper
+      AND NOT (
+        EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+        AND pg_catalog.pg_has_role(oid,'neon_superuser','USAGE')
+      )
       AND oid <> pg_catalog.to_regrole(SESSION_USER)::OID
   LOOP
     FOR r IN SELECT unnest(ARRAY[
