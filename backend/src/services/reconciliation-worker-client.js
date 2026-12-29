@@ -18,6 +18,9 @@ function validBearer(value) {
 }
 
 export function checkWorkerServerIdentity(host, certificate) {
+  if (net.isIP(host) === 0 && !/(?:^|,\\s*)DNS:[^,]+/.test(certificate?.subjectaltname ?? '')) {
+    return new Error('Worker certificate must contain a DNS Subject Alternative Name');
+  }
   return tls.checkServerIdentity(host, certificate);
 }
 
