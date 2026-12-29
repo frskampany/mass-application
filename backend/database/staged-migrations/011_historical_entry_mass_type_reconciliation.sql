@@ -4471,11 +4471,11 @@ BEGIN
     );
   END IF;
 END;
-$;
+$$;
 
 -- Recheck every non-superuser LOGIN after removing the migrator's temporary
 -- SET membership. No LOGIN may retain direct identity-table DML or guard bypass.
-DO $
+DO $$
 DECLARE role_row RECORD;
 BEGIN
   FOR role_row IN
@@ -4514,7 +4514,7 @@ BEGIN
     END IF;
   END LOOP;
 END;
-$;
+$$;
 
 INSERT INTO public.staged_migration_completions (migration_key, completed_at)
 VALUES ('011_historical_entry_mass_type_reconciliation', pg_catalog.now())
