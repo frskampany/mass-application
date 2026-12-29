@@ -167,7 +167,8 @@ BEGIN
        SELECT 1 FROM pg_catalog.pg_auth_members m
        WHERE (m.member = worker_role_oid OR m.roleid = worker_role_oid)
          AND NOT (neon_managed AND m.roleid = worker_role_oid
-           AND m.member = current_role_oid AND m.admin_option AND m.set_option)
+           AND m.member = current_role_oid AND m.admin_option
+           AND NOT m.inherit_option AND NOT m.set_option)
      ) THEN
     RAISE EXCEPTION 'The reconciliation worker must have no role memberships or grantees except the temporary Neon creator membership';
   END IF;
