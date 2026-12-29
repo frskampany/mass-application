@@ -7,6 +7,10 @@ const RESET_TOKEN_BYTES = 32;
 const RESET_TOKEN_TTL_MINUTES = 15;
 const GENERIC_MESSAGE = 'If an account exists for that email, a password reset link has been sent.';
 
+function escapeHtml(value) {
+  return String(value).replace(/[&<>\"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' })[character]);
+}
+
 function resolveDb(override) {
   const db = override ?? getPool();
   if (!db) throw new ApiError(503, 'Database is not available', 'DATABASE_UNAVAILABLE');
@@ -35,7 +39,7 @@ async function sendResetEmail({ email, name, token }) {
   if (!apiKey || !from) throw new ApiError(503, 'Password reset email is not configured', 'PASSWORD_RESET_UNAVAILABLE');
 
   const resetUrl = getResetUrl(token);
-  const safeName = String(name || 'there').replace(/[<>]/g, '');
+  const safeName = escapeHtml(name || 'there');
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -61,13 +65,21 @@ export async function requestPasswordReset(email, dbOverride = null) {
   const db = resolveDb(dbOverride);
   const token = randomBytes(RESET_TOKEN_BYTES).toString('base64url');
   const tokenHash = hashResetToken(token);
+  if (!process.env.RESEND_API_KEY || !process.env.RESEND_FROM_EMAIL) {
+    throw new ApiError(503, 'Password reset email is not configured', 'PASSWORD_RESET_UNAVAILABLE');
+  }
   const result = await db.query(
     'SELECT * FROM public.protected_create_password_reset_token($1, $2)',
     [email, tokenHash],
   );
   const account = result.rows[0];
   if (account) {
-    await sendResetEmail({ email: account.user_email, name: account.user_name, token });
+    try {
+      await sendResetEmail({ email: account.user_email, name: account.user_name, token });
+    } catch {
+      // Keep the response identical for known and unknown addresses.
+      console.error('[auth] password reset email delivery failed');
+    }
   }
   return { message: GENERIC_MESSAGE };
 }
