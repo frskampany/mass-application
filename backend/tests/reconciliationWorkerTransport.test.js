@@ -10,7 +10,7 @@ import { checkWorkerServerIdentity, requestWorkerHealth } from '../src/services/
 import { EXPRESS_WORKER_CLIENT_ID } from '../src/utils/reconciliationConstants.js';
 import { loadReconciliationWorkerConfig, readReconciliationWorkerPublicKeyRing } from '../src/config/reconciliation-worker.js';
 import { initReconciliationPool } from '../src/config/reconciliation-database.js';
-import { isPrivateOrLoopbackAddress } from '../src/utils/privateNetwork.js';
+import { createPrivateDnsLookup, isPrivateOrLoopbackAddress, isValidDnsHostname } from '../src/utils/privateNetwork.js';
 
 const config = {
   host: '127.0.0.1',
@@ -154,5 +154,51 @@ describe('reconciliation worker private transport boundary', () => {
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+
+describe('reconciliation worker private DNS policy', () => {
+  it('accepts DNS hostnames but not malformed, IP-literal, or URL inputs', () => {
+    assert.equal(isValidDnsHostname('worker.internal'), true);
+    assert.equal(isValidDnsHostname('worker-1.render.internal'), true);
+    assert.equal(isValidDnsHostname('https://worker.internal'), false);
+    assert.equal(isValidDnsHostname('worker..internal'), false);
+    assert.equal(isValidDnsHostname('8.8.8.8'), false);
+  });
+
+  it('returns only validated private DNS answers and preserves all-address lookup mode', async () => {
+    const resolver = (_host, _options, callback) => callback(null, [
+      { address: '10.20.0.4', family: 4 },
+      { address: 'fd00::4', family: 6 },
+    ]);
+    const lookup = createPrivateDnsLookup('worker.internal', resolver);
+    const records = await new Promise((resolve, reject) => lookup('worker.internal', { all: true }, (error, value) => error ? reject(error) : resolve(value)));
+    assert.deepEqual(records.map((record) => record.address), ['10.20.0.4', 'fd00::4']);
+    const first = await new Promise((resolve, reject) => lookup('worker.internal', {}, (error, address, family) => error ? reject(error) : resolve({ address, family })));
+    assert.deepEqual(first, { address: '10.20.0.4', family: 4 });
+  });
+
+  it('rejects public, mixed, empty, failed, and mismatched-host DNS answers', async () => {
+    const cases = [
+      (_host, _options, callback) => callback(null, [{ address: '8.8.8.8', family: 4 }]),
+      (_host, _options, callback) => callback(null, [
+        { address: '10.20.0.4', family: 4 },
+        { address: '169.254.169.254', family: 4 },
+      ]),
+      (_host, _options, callback) => callback(null, []),
+      (_host, _options, callback) => callback(new Error('resolver unavailable')),
+    ];
+    for (const resolver of cases) {
+      const lookup = createPrivateDnsLookup('worker.internal', resolver);
+      await assert.rejects(new Promise((resolve, reject) => lookup('worker.internal', {}, (error, value) => error ? reject(error) : resolve(value))), { code: 'EACCES' });
+    }
+    const lookup = createPrivateDnsLookup('worker.internal', cases[0]);
+    await assert.rejects(new Promise((resolve, reject) => lookup('other.internal', {}, (error, value) => error ? reject(error) : resolve(value))), { code: 'EACCES' });
+  });
+
+  it('uses the DNS hostname for TLS certificate verification', () => {
+    assert.equal(checkWorkerServerIdentity('worker.internal', { subjectaltname: 'DNS:worker.internal' }), undefined);
+    assert.ok(checkWorkerServerIdentity('worker.internal', { subjectaltname: 'DNS:other.internal' }) instanceof Error);
   });
 });
