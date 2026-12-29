@@ -162,14 +162,15 @@ BEGIN
   -- Neon grants the creating role ADMIN/SET membership in each newly-created
   -- role (with INHERIT disabled). Permit only that temporary bootstrap edge;
   -- it is revoked after all protected objects have been transferred.
-  IF pg_catalog.pg_has_role(worker_role_oid, owner_role_oid, 'MEMBER')
-     OR EXISTS (
+  IF EXISTS (
        SELECT 1 FROM pg_catalog.pg_auth_members m
        WHERE (m.member = worker_role_oid OR m.roleid = worker_role_oid)
          AND NOT (neon_managed AND m.roleid = worker_role_oid
            AND m.member = current_role_oid AND m.admin_option
            AND NOT m.inherit_option AND NOT m.set_option)
-     ) THEN
+     )
+     OR (neon_managed IS FALSE
+         AND pg_catalog.pg_has_role(worker_role_oid, owner_role_oid, 'MEMBER')) THEN
     RAISE EXCEPTION 'The reconciliation worker must have no role memberships or grantees except the temporary Neon creator membership';
   END IF;
   IF EXISTS (
