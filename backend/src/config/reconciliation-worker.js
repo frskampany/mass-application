@@ -56,7 +56,7 @@ export function readReconciliationWorkerPublicKeyRing(rawJson) {
         /-----BEGIN (?:RSA |ENCRYPTED )?PRIVATE KEY-----/.test(trimmedPem) ||
         beginMarkers.length !== 1 || beginMarkers[0] !== '-----BEGIN PUBLIC KEY-----' ||
         endMarkers.length !== 1 || endMarkers[0] !== '-----END PUBLIC KEY-----' ||
-        !/^-----BEGIN PUBLIC KEY-----\\r?\\n[A-Za-z0-9+/=\\r\\n]+-----END PUBLIC KEY-----$/.test(trimmedPem)
+        !/^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----$/.test(trimmedPem)
       ) {
         throw new Error();
       }
@@ -101,8 +101,8 @@ export function loadReconciliationWorkerConfig(raw = process.env) {
   const clientCa = readFile(required(raw, 'RECONCILIATION_WORKER_CLIENT_CA_FILE'));
   const certificate = assertKeyMatchesCertificate(tlsKey, tlsCert);
   const hasExpectedSanType = isIp
-    ? /(?:^|,\\s*)IP Address:[^,]+/.test(certificate.subjectAltName ?? '')
-    : /(?:^|,\\s*)DNS:[^,]+/.test(certificate.subjectAltName ?? '');
+    ? /(?:^|,\s*)IP Address:[^,]+/.test(certificate.subjectAltName ?? '')
+    : /(?:^|,\s*)DNS:[^,]+/.test(certificate.subjectAltName ?? '');
   const certificateMatches = hasExpectedSanType && (isIp
     ? certificate.checkIP(tlsServerName)
     : certificate.checkHost(tlsServerName));
