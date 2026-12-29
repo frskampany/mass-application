@@ -41,6 +41,20 @@ jobs:
       - name: Prepare isolated test database
         working-directory: backend
         run: npm run db:migrate:test
+      - name: Rehearse staged tenant migrations on the empty CI database
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          for migration in \\
+            database/staged-migrations/005_parish_invitation_foundation.sql \\
+            database/staged-migrations/006_finalize_user_parish_mapping.sql \\
+            database/staged-migrations/007_parish_mass_type_ownership.sql \\
+            database/staged-migrations/008_finalize_entry_mass_type_mapping.sql \\
+            database/staged-migrations/009_mass_type_defaults_entry_idempotency.sql \\
+            database/staged-migrations/010_backfill_existing_parish_default_mass_types.sql; do
+            echo "Rehearsing $migration"
+            psql "$TEST_DATABASE_URL" --set ON_ERROR_STOP=1 --file "$migration"
+          done
       - name: Run backend tests
         working-directory: backend
         run: npm test
