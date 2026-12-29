@@ -1,5 +1,6 @@
 import https from 'node:https';
 import tls from 'node:tls';
+import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../utils/apiError.js';
 
@@ -13,7 +14,7 @@ function transportError(status, message, code, requestId) {
 }
 
 function validBearer(value) {
-  return typeof value === 'string' && /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value);
+  return typeof value === 'string' && /^Bearer [A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(value);
 }
 
 export function checkWorkerServerIdentity(host, certificate) {
@@ -69,6 +70,8 @@ function sendWorkerRequest(config, bearerHeader, method, path, requestBody = nul
         ca: config.ca,
         rejectUnauthorized: true,
         minVersion: 'TLSv1.2',
+        servername: net.isIP(config.host) ? undefined : config.host,
+        lookup: config.lookup,
         checkServerIdentity: checkWorkerServerIdentity,
         headers,
       }, (response) => {
