@@ -84,7 +84,13 @@ void main() {
 
       await tester.enterText(find.byType(TextFormField).last, 'Wedding Mass');
       await tester.tap(find.widgetWithText(ElevatedButton, 'Save'));
-      await tester.pumpAndSettle();
+      // The entry form contains an indeterminate progress indicator while
+      // the provider refreshes. Pump bounded frames instead of waiting for
+      // every animation in the underlying form to settle.
+      for (var frame = 0; frame < 20; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+        if (find.text('Wedding Mass').evaluate().isNotEmpty) break;
+      }
 
       expect(repository.createCalls, 1);
       expect(repository.types.any((type) => type.name == 'Wedding Mass'), isTrue);
