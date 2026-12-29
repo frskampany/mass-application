@@ -2371,6 +2371,8 @@ REVOKE ALL PRIVILEGES ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
 RESET ROLE;
 
 GRANT USAGE ON SCHEMA public TO mass_register_api;
+-- This pre-existing table remains owned by the migration actor, not the protected owner.
+GRANT SELECT, INSERT, UPDATE ON public.parish_creation_idempotency TO mass_register_api;
 SET LOCAL ROLE mass_register_reconciliation_owner;
 GRANT SELECT (id, name, email, password_hash, role, parish_id, created_at, updated_at)
   ON public.users TO mass_register_api;
@@ -2394,7 +2396,6 @@ GRANT INSERT (id, parish_id, name) ON public.mass_types TO mass_register_api;
 GRANT UPDATE (name) ON public.mass_types TO mass_register_api;
 GRANT DELETE ON public.mass_types TO mass_register_api;
 GRANT INSERT (user_id, action, details) ON public.audit_logs TO mass_register_api;
-GRANT SELECT, INSERT, UPDATE ON public.parish_creation_idempotency TO mass_register_api;
 GRANT EXECUTE ON FUNCTION public.protected_redeem_registration_invitation(CHAR, VARCHAR, VARCHAR, TEXT),
   public.protected_create_auth_session(UUID, CHAR, TIMESTAMPTZ, VARCHAR),
   public.protected_create_parish(UUID, UUID, VARCHAR),
