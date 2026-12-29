@@ -216,21 +216,9 @@ export async function deleteMassType(parishId, id, dbOverride = null, actor = nu
       throw new ApiError(409, 'Default mass types cannot be deleted', 'MASS_TYPE_DEFAULT');
     }
 
-    const legacyReference = await client.query(
-      `SELECT 1
-       FROM public.entries e
-       INNER JOIN public.mass_type_name_history h
-         ON h.parish_id = e.parish_id
-        AND LOWER(h.name) = LOWER(e.type)
-       WHERE h.mass_type_id = $1 AND e.parish_id = $2
-         AND e.mass_type_id IS NULL
-       LIMIT 1`,
-      [id, parishId]
-    );
-    if (legacyReference.rowCount > 0) {
-      throw new ApiError(409, 'Cannot delete a mass type that may be referenced by unlinked historical entries', 'MASS_TYPE_IN_USE');
-    }
-
+    // The SECURITY DEFINER authorization function performs the legacy-history
+    // check under the protected owner; the API login intentionally has no direct
+    // SELECT grant on mass_type_name_history.
     const result = await client.query(
       `DELETE FROM public.mass_types WHERE id = $1 AND parish_id = $2 RETURNING id`,
       [id, parishId]
