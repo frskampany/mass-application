@@ -15,7 +15,9 @@ const [{ createApp }, { signLegacyTestAccessToken }, { testHooks: entryHooks }, 
   ]);
 
 const { initPool, getPool, closePool } = database;
-const TEST_JWT_SECRET = 'test-jwt-secret-that-is-at-least-32-characters-long';
+const TEST_JWT_CONFIG = createTestJwtConfig({ jwtLegacyHs256Enabled: false });
+const TEST_ADMIN_SESSION_ID = randomUUID();
+const TEST_USER_SESSION_ID = randomUUID();
 const HOOK_TIMEOUT_MS = 5_000;
 const HTTP_TIMEOUT_MS = 15_000;
 const REQUEST_SETTLE_TIMEOUT_MS = HTTP_TIMEOUT_MS + 2_000;
@@ -204,11 +206,11 @@ function createEntry(token, payload, createdIds, pendingRequests) {
 }
 
 function adminToken() {
-  return signLegacyTestAccessToken({ id: TEST_ADMIN_ID, role: 'admin' }, TEST_JWT_SECRET);
+  return signTestAccessToken({ id: TEST_ADMIN_ID, role: 'admin' }, TEST_JWT_CONFIG, TEST_ADMIN_SESSION_ID);
 }
 
 function userToken() {
-  return signLegacyTestAccessToken({ id: TEST_USER_ID, role: 'user' }, TEST_JWT_SECRET);
+  return signTestAccessToken({ id: TEST_USER_ID, role: 'user' }, TEST_JWT_CONFIG, TEST_USER_SESSION_ID);
 }
 
 function delay(ms) {
@@ -485,6 +487,13 @@ before(async () => {
      VALUES ($1, $2, $3, $4, 'user', $5)`,
     [TEST_USER_ID, 'Concurrency Test User', TEST_USER_EMAIL, 'test-only-no-login', TEST_PARISH_ID]
   );
+  await getPool().query(
+    `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at)
+     VALUES
+       ($1, $2, pg_catalog.repeat('a', 64), pg_catalog.now() + INTERVAL '1 hour'),
+       ($3, $4, pg_catalog.repeat('b', 64), pg_catalog.now() + INTERVAL '1 hour')`,
+    [TEST_ADMIN_SESSION_ID, TEST_ADMIN_ID, TEST_USER_SESSION_ID, TEST_USER_ID]
+  );
 });
 
 beforeEach(async () => {
@@ -501,9 +510,7 @@ beforeEach(async () => {
   entryHooks.reset();
   massHooks.reset();
   app = createApp({
-    jwtSecret: TEST_JWT_SECRET,
-    jwtLegacyHs256Enabled: true,
-    jwtLegacyHs256RetirementAt: Date.parse('2099-01-01T00:00:00.000Z'),
+    ...TEST_JWT_CONFIG,
     nodeEnv: 'test',
     frontendUrls: [],
   }, { db: getPool() });
