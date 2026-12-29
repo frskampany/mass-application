@@ -100,9 +100,12 @@ export function loadReconciliationWorkerConfig(raw = process.env) {
   const tlsCert = readFile(required(raw, 'RECONCILIATION_WORKER_TLS_CERT_FILE'));
   const clientCa = readFile(required(raw, 'RECONCILIATION_WORKER_CLIENT_CA_FILE'));
   const certificate = assertKeyMatchesCertificate(tlsKey, tlsCert);
-  const certificateMatches = isIp
+  const hasExpectedSanType = isIp
+    ? /(?:^|,\\s*)IP Address:[^,]+/.test(certificate.subjectAltName ?? '')
+    : /(?:^|,\\s*)DNS:[^,]+/.test(certificate.subjectAltName ?? '');
+  const certificateMatches = hasExpectedSanType && (isIp
     ? certificate.checkIP(tlsServerName)
-    : certificate.checkHost(tlsServerName);
+    : certificate.checkHost(tlsServerName));
   if (!certificateMatches) {
     throw new Error('Reconciliation worker certificate must match RECONCILIATION_WORKER_TLS_SERVER_NAME');
   }
