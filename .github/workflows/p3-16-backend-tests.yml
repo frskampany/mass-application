@@ -92,6 +92,9 @@ jobs:
         run: |
           set -euo pipefail
           psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file database/staged-migrations/011_historical_entry_mass_type_reconciliation.sql
+      - name: Check backend test syntax
+        working-directory: backend
+        run: node --check tests/concurrency.massTypes.test.js
       - name: Run backend tests
         working-directory: backend
         run: npm test
