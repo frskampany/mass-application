@@ -88,6 +88,9 @@ jobs:
       - name: Rehearse base schema and numbered migrations on disposable PostgreSQL 15
         working-directory: backend
         run: npm run db:migrate:test
+      - name: Rehearse staged migrations 005-010 with synthetic approved mappings
+        working-directory: backend
+        run: node scripts/rehearse-staged-migrations.js
       - name: Verify PostgreSQL version and expected base tables
         working-directory: backend
         run: >-
