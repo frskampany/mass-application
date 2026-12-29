@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS public.mass_types (
   name VARCHAR(100) NOT NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS public.idx_mass_types_lower_name
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mass_types_lower_name
   ON public.mass_types (pg_catalog.lower(name));
 
 COMMIT;

@@ -46,7 +46,7 @@ function isValidCalendarDate(dateStr) {
 const yearSchema = z.preprocess(
   (val) => (typeof val === 'string' && /^\d{4}$/.test(val.trim()) ? Number(val.trim()) : val),
   z
-    .number({ invalid_type_error: 'Year must be a number' })
+    .number({ error: 'Year must be a number' })
     .int('Year must be an integer')
     .min(1900, 'Year must be between 1900 and 2100')
     .max(2100, 'Year must be between 1900 and 2100')
@@ -55,14 +55,14 @@ const yearSchema = z.preprocess(
 const monthSchema = z.preprocess(
   parseMonth,
   z
-    .number({ invalid_type_error: 'Month must be a valid month (1-12 or month name)' })
+    .number({ error: 'Month must be a valid month (1-12 or month name)' })
     .int('Month must be an integer')
     .min(1, 'Month must be between 1 and 12')
     .max(12, 'Month must be between 1 and 12')
 );
 
 const dateSchema = z
-  .string({ required_error: 'Date is required' })
+  .string({ error: (issue) => issue.input === undefined ? 'Date is required' : 'Date must be a string' })
   .trim()
   .refine(isValidCalendarDate, { message: 'Date must be a valid YYYY-MM-DD calendar date' });
 
@@ -96,7 +96,7 @@ export const createEntrySchema = z.object({
   amount: z.preprocess(
     (val) => (val === undefined || val === null || val === '' ? 0 : Number(val)),
     z
-      .number({ invalid_type_error: 'Amount must be a number' })
+      .number({ error: 'Amount must be a number' })
       .finite('Amount must be finite')
       .min(0, 'Amount must be non-negative')
       .max(10_000_000, 'Amount must not exceed 10,000,000')
@@ -115,7 +115,7 @@ export const createEntrySchema = z.object({
     (typeof data.type !== 'string' || data.type.trim().length === 0)
   ) {
     context.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: 'custom',
       path: ['massTypeId'],
       message: 'A parish Mass Type ID or non-empty Mass Type name is required',
     });
@@ -135,7 +135,7 @@ export const updateEntrySchema = z
       .preprocess(
         (val) => (typeof val === 'string' && val.trim() !== '' ? Number(val) : val),
         z
-          .number({ invalid_type_error: 'Amount must be a number' })
+          .number({ error: 'Amount must be a number' })
           .finite('Amount must be finite')
           .min(0, 'Amount must be non-negative')
           .max(10_000_000, 'Amount must not exceed 10,000,000')

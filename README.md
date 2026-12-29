@@ -1,38 +1,109 @@
-# Mass Register
+# Mass Register V2.0
 
-Flutter application for parish Mass intention registers, reports and local reminders.
+Flutter application and independent Node.js/PostgreSQL API for parish Mass-intention registers, reports, and local reminders.
 
-## Supabase configuration
+The current V2 application uses the backend API for authentication and register data. The legacy Supabase/Firebase setup described in older project notes is not the V2 deployment path.
 
-The app initializes Supabase once through `lib/core/config/supabase_config.dart`. This workspace uses the local, Git-ignored `supabase.env.json` file for its project URL and **publishable** key. The configured URL is `https://okanqbtcexwzqocyrrbi.supabase.co`.
+## Repository layout
 
-Run from the project root in PowerShell:
+- `lib/` — Flutter application.
+- `test/` — Flutter unit, widget, and API integration tests.
+- `backend/` — Node.js 22+ / Express API and PostgreSQL services.
+- `backend/database/migrations/` — numbered baseline migrations.
+- `backend/database/staged-migrations/` — separately reviewed tenant and reconciliation migrations. These are not part of the automatic migration runner.
+- `android/` — Android application and release signing configuration template.
 
-```powershell
-flutter run --dart-define-from-file=supabase.env.json
+## Requirements
+
+- Flutter SDK compatible with the Dart SDK constraint in `pubspec.yaml`.
+- Node.js 22+ and npm 10+.
+- PostgreSQL 15+.
+- HTTPS endpoint for the API in production.
+
+## Flutter development
+
+```bash
+flutter pub get
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000/api
 ```
 
-In VS Code, choose **Mass Register (Supabase)** in Run and Debug and press **F5**. The launch configuration loads the same file without prompting.
+For a physical device, use the reachable HTTPS API URL (or the development machine's LAN address during local testing), not the Android emulator loopback address.
 
-The local config file is Git-ignored. To set up another checkout, copy `supabase.env.example.json` to `supabase.env.json` and replace the placeholder with that project's Supabase publishable key. The app validates that the URL is an HTTPS Supabase project URL and that the key begins with `sb_publishable_`; startup displays a clear configuration error if either is invalid.
+The default API URL is emulator-only: `http://10.0.2.2:5000/api`. Always override it for a production build:
 
-For an Android release bundle, use:
-
-```powershell
-flutter build appbundle --release --dart-define-from-file=supabase.env.json
+```bash
+flutter build appbundle --release --dart-define=API_BASE_URL=https://YOUR_API_HOST/api
 ```
 
-Only a Supabase **publishable** key belongs in Flutter. Never place a `service_role`, secret key, database password or privileged connection string in this file or app. Publishable keys rely on the database's RLS policies for authorization.
+Do not put database credentials, JWT signing keys, worker credentials, or other privileged secrets in Flutter `--dart-define` values. The API URL is configuration, not a secret.
 
-## Authentication email setup
+## Android release signing
 
-Enable email/password authentication in Supabase. Under **Authentication → URL Configuration → Redirect URLs**, allow:
+Release builds are deliberately configured to require a dedicated upload keystore; they never fall back to the Android debug key.
 
-- `massregister://auth-callback/login` for signup confirmation
-- `massregister://auth-callback/reset-password` for password recovery
+1. Create or obtain the app's upload keystore and store it securely outside source control.
+2. Copy `android/key.properties.example` to `android/key.properties`.
+3. Fill in `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`.
+4. Keep both `key.properties` and the keystore private. They are ignored by Git.
+5. Increment the version/build number in `pubspec.yaml` for each Play Store release.
 
-For general email delivery, configure a supported SMTP provider under **Authentication → SMTP Settings**. Supabase's built-in email sender is limited for development. See [Supabase setup notes](supabase/README.md) for more detail.
+If the app is already published, use its existing application ID and the matching upload key. Do not change either without checking Play Console ownership and signing configuration.
 
-## Database and migration notes
+## Backend setup
 
-The Flutter app uses Supabase Auth and PostgreSQL under RLS. Do not rerun the initial schema against a project with existing data without first reviewing its current state. Firebase project configuration and data are retained; no Firebase data is deleted or imported automatically. See [the migration plan](supabase/MIGRATION_PLAN.md).
+See [backend/README.md](backend/README.md) for installation, required environment variables, API operation, and the dedicated reconciliation worker trust boundary.
+
+At minimum, production requires:
+- `NODE_ENV=production`
+- A production PostgreSQL `DATABASE_URL` with verified TLS.
+- An RS256 signing key (RSA 3072-bit or stronger), active key ID, and public-key ring.
+- The private worker's mTLS identity, private network endpoint, dedicated database login, and public-key ring when reconciliation services are enabled.
+- Explicit allowed browser origins in `FRONTEND_URL` where a browser client is used.
+- A secret manager or protected file mount for all private keys, certificates, and database credentials.
+
+Never commit `.env`, private keys, certificates, keystores, passwords, or connection strings.
+
+## Database change safety
+
+Do not run the baseline or staged migrations against a database containing real parish data without a separately approved migration plan, verified backup/restore, preflight checks, and post-migration validation.
+
+Staged migrations 005–011 are deliberately excluded from the automatic migration runner. Apply them only in their documented order and only after their prerequisites, role grants, compatibility requirements, and maintenance window have been independently verified. Migration 011 is especially sensitive: it requires PostgreSQL 15+, migration 010 completion, the exact API/worker database-role model, and a controlled reconciliation rollout. It must not be applied as part of an ordinary application deployment.
+
+## Verification
+
+Flutter:
+
+```bash
+flutter analyze
+flutter test
+```
+
+Backend (mock-only test suite; no production database required):
+
+```bash
+cd backend
+npm ci
+npm test
+```
+
+These commands are verification instructions, not evidence that a particular commit has passed them. Record the exact commit and tool versions with any release sign-off.
+
+A manually triggered GitHub Actions workflow is available at **Actions → Manual production-readiness verification → Run workflow**. It runs the backend mock-only test suite and Flutter analysis/tests; it does not connect to a production database, apply migrations, or deploy services.
+
+## Production release checklist
+
+- [ ] Review and approve the exact commit/PR.
+- [ ] Run Flutter analysis and the complete Flutter test suite on the supported Flutter SDK.
+- [ ] Run backend tests and static checks in a clean environment.
+- [ ] Complete a PostgreSQL 15+ isolated migration rehearsal, including restore and rollback exercises.
+- [ ] Verify production database roles, grants, TLS, backups, monitoring, and alerting.
+- [ ] Approve and execute the production migration plan separately.
+- [ ] Configure production API secrets and private reconciliation worker transport.
+- [ ] Build a release AAB using the production HTTPS API URL and the protected upload keystore.
+- [ ] Test the release on physical Android devices, including sign-in, session restoration, entry create/edit/delete, reports, offline behavior, and notifications.
+- [ ] Verify Play Console listing, privacy policy, Data Safety declarations, target SDK, signing, and staged rollout.
+- [ ] Deploy the backend and publish the mobile release only after explicit release approval.
+
+## Architecture and scope
+
+Mass Register V2.0 is multi-parish. Parish membership and current roles are server-authoritative; entry visibility remains per-user. Historical entry names are preserved. Historical reconciliation requires explicit human review and separately approved batches. Invitation management remains outside the current implementation scope unless explicitly reopened.

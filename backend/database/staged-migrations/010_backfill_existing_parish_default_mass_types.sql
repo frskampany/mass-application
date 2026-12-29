@@ -442,4 +442,9 @@ BEGIN
 END;
 $$;
 
+INSERT INTO public.staged_migration_completions (migration_key, completed_at)
+VALUES ('010_backfill_existing_parish_default_mass_types', pg_catalog.now())
+ON CONFLICT (migration_key) DO UPDATE
+SET completed_at = EXCLUDED.completed_at;
+
 COMMIT;

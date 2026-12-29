@@ -17,29 +17,22 @@ npm install
 
 ## Environment Setup
 
-1. Copy `.env.example` to `.env`:
+1. Copy `.env.example` to `.env` and configure the API process values.
+2. Mount the RS256 private key, public key, mTLS client certificate/key, and worker CA from a secret manager or protected file mount.
+3. Configure the isolated reconciliation worker with its own environment and dedicated database credential. Do not copy the worker database credential into the public API service.
+4. Use absolute paths for every key and certificate file. The example file documents all required variable names and is intentionally populated only with placeholders.
 
-   ```bash
-   cp .env.example .env
-   ```
+The API process requires:
+- `DATABASE_URL`: PostgreSQL URL using a dedicated least-privilege API login and verified TLS.
+- `JWT_PRIVATE_KEY_FILE`, `JWT_ACTIVE_KID`, and `JWT_PUBLIC_KEY_FILES`: matching RSA 3072-bit-or-stronger RS256 signing and verification keys.
+- `RECONCILIATION_WORKER_HOST`, mTLS client certificate/key, and server CA: private-network worker connection.
+- `FRONTEND_URL`: exact comma-separated browser origins when a browser client is used. Native mobile requests do not depend on CORS.
 
-2. Generate a strong `JWT_SECRET` (minimum 32 characters):
+The worker process separately requires its private bind address, TLS server certificate/key, client CA, dedicated `RECONCILIATION_WORKER_DATABASE_URL`, and `RECONCILIATION_JWT_PUBLIC_KEY_FILES`. The worker database URL must use the dedicated `mass_register_reconciliation_worker` login and verified TLS. Keep API and worker secrets in separate deployment secret scopes.
 
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
-   ```
+Legacy HS256 verification is disabled by default. Do not enable it for a new installation. A legacy transition requires a strong `JWT_SECRET` and a future canonical UTC `JWT_LEGACY_HS256_RETIREMENT_AT` deadline, and must be separately planned.
 
-3. Fill in `backend/.env`:
-
-   ```env
-   PORT=5000
-   NODE_ENV=development
-   DATABASE_URL=postgresql://USER:PASSWORD@HOST/DATABASE?sslmode=require
-   JWT_SECRET=your-generated-64-char-hex-secret
-   FRONTEND_URL=http://localhost:3000
-   ```
-
-> **Security:** Never commit `.env` or real database credentials to Git.
+> **Security:** Never commit `.env`, private keys, certificates, keystores, database credentials, or worker credentials. The values in `.env.example` are placeholders, not deployable secrets.
 
 ### Reconciliation worker identity boundary
 

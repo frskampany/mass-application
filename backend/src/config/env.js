@@ -120,7 +120,7 @@ const envSchema = z
     PORT: z.preprocess(
       (val) => (val === undefined || val === '' ? 5000 : Number(val)),
       z
-        .number({ invalid_type_error: 'PORT must be a number' })
+        .number({ error: 'PORT must be a number' })
         .int('PORT must be an integer')
         .min(1, 'PORT must be between 1 and 65535')
         .max(65535, 'PORT must be between 1 and 65535')

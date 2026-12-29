@@ -97,7 +97,7 @@ ALTER TABLE public.users
 ALTER TABLE public.entries
   ADD COLUMN IF NOT EXISTS parish_id UUID;
 
-CREATE INDEX IF NOT EXISTS public.idx_entries_parish_id
+CREATE INDEX IF NOT EXISTS idx_entries_parish_id
   ON public.entries (parish_id);
 
 DO $$
@@ -163,17 +163,17 @@ ALTER TABLE public.tenant_user_parish_mapping
 ALTER TABLE public.tenant_user_parish_mapping
   ADD COLUMN IF NOT EXISTS approved_at TIMESTAMPTZ;
 
-CREATE INDEX IF NOT EXISTS public.idx_invitations_parish_created
+CREATE INDEX IF NOT EXISTS idx_invitations_parish_created
   ON public.invitations (parish_id, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS public.idx_invitations_pending_expiry
+CREATE INDEX IF NOT EXISTS idx_invitations_pending_expiry
   ON public.invitations (expires_at)
   WHERE used_at IS NULL AND revoked_at IS NULL;
 
 -- Serialize first-admin invitation issuance and retain at most one outstanding
 -- first-admin invitation per parish. An expired unused invite must be revoked
 -- before a replacement is issued.
-CREATE UNIQUE INDEX IF NOT EXISTS public.idx_invitations_one_pending_admin_per_parish
+CREATE UNIQUE INDEX IF NOT EXISTS idx_invitations_one_pending_admin_per_parish
   ON public.invitations (parish_id)
   WHERE intended_role = 'admin' AND used_at IS NULL AND revoked_at IS NULL;
 
