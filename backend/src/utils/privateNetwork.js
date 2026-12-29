@@ -4,7 +4,7 @@ import { lookup as dnsLookup } from 'node:dns';
 
 export function isPrivateOrLoopbackAddress(address) {
   if (typeof address !== 'string') return false;
-  const value = address.toLowerCase().replace(/^\\[|\\]$/g, '');
+  const value = address.toLowerCase().replace(/^\[|\]$/g, '');
   const family = net.isIP(value);
   if (family === 4) {
     const octets = value.split('.').map(Number);
