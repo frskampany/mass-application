@@ -39,7 +39,8 @@ async function sendResetEmail({ email, name, token }) {
   if (!apiKey || !from) throw new ApiError(503, 'Password reset email is not configured', 'PASSWORD_RESET_UNAVAILABLE');
 
   const resetUrl = getResetUrl(token);
-  const safeName = escapeHtml(name || 'there');
+  const plainName = String(name || 'there').replace(/[\r\n]/g, ' ');
+  const safeName = escapeHtml(plainName);
   const response = await fetch('https://api.resend.com/emails', {
     method: 'POST',
     headers: {
@@ -50,7 +51,7 @@ async function sendResetEmail({ email, name, token }) {
       from,
       to: [email],
       subject: 'Reset your Mass Register password',
-      text: `Hello ${safeName},\n\nWe received a request to reset your Mass Register password. This link expires in ${RESET_TOKEN_TTL_MINUTES} minutes:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.\n`,
+      text: `Hello ${plainName},\n\nWe received a request to reset your Mass Register password. This link expires in ${RESET_TOKEN_TTL_MINUTES} minutes:\n\n${resetUrl}\n\nIf you did not request this, you can ignore this email.\n`,
       html: `<p>Hello ${safeName},</p><p>We received a request to reset your Mass Register password.</p><p><a href="${resetUrl}">Reset your password</a></p><p>This link expires in ${RESET_TOKEN_TTL_MINUTES} minutes. If you did not request this, you can ignore this email.</p>`,
     }),
     signal: AbortSignal.timeout(10_000),
