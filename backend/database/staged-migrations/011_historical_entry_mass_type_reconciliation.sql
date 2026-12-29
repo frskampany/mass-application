@@ -2917,12 +2917,17 @@ BEGIN
 
   -- Reconciliation owns its own stricter permit and durable evidence path.
   -- Let that exact row transition reach the reconciliation guard unchanged.
-  IF TG_RELID='public.entries'::pg_catalog.regclass AND TG_OP='UPDATE'
-     AND NEW.mass_type_id IS DISTINCT FROM OLD.mass_type_id
-     AND EXISTS (SELECT 1 FROM public.historical_reconciliation_transition_permits p
-       WHERE p.transaction_id=pg_catalog.pg_current_xact_id() AND p.backend_pid=pg_catalog.pg_backend_pid()
-         AND p.entry_id=OLD.id AND p.parish_id=OLD.parish_id AND p.consumed_at IS NULL) THEN
-    RETURN NEW;
+  -- Keep entry-only record fields inside a relation-specific branch.
+  -- PL/pgSQL may evaluate boolean terms in an order that touches NEW.mass_type_id
+  -- even for a mass_types trigger, whose NEW record has no such field.
+  IF TG_RELID='public.entries'::pg_catalog.regclass THEN
+    IF TG_OP='UPDATE'
+       AND NEW.mass_type_id IS DISTINCT FROM OLD.mass_type_id
+       AND EXISTS (SELECT 1 FROM public.historical_reconciliation_transition_permits p
+         WHERE p.transaction_id=pg_catalog.pg_current_xact_id() AND p.backend_pid=pg_catalog.pg_backend_pid()
+           AND p.entry_id=OLD.id AND p.parish_id=OLD.parish_id AND p.consumed_at IS NULL) THEN
+      RETURN NEW;
+    END IF;
   END IF;
 
   SELECT p.* INTO v_permit FROM public.mass_register_api_write_permits p
