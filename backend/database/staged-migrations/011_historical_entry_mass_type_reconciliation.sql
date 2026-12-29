@@ -2277,6 +2277,7 @@ ALTER FUNCTION public.protected_revoke_all_user_sessions(UUID, UUID, UUID) OWNER
 
 -- Future owner-created objects default to private. Per-operation grants below
 -- are the only supported way to expose a protected function.
+SET LOCAL ROLE mass_register_reconciliation_owner;
 ALTER DEFAULT PRIVILEGES
   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
 ALTER DEFAULT PRIVILEGES
@@ -2293,6 +2294,7 @@ ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE ALL ON SEQUENCES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
 ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE USAGE ON TYPES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
+RESET ROLE;
 
 REVOKE ALL PRIVILEGES ON TABLE public.users, public.parishes, public.entries, public.mass_types,
   public.refresh_tokens, public.invitations, public.identity_mutation_proofs
