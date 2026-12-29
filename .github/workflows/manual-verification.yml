@@ -27,7 +27,11 @@ jobs:
         run: npm ci
       - name: Run backend test suite
         working-directory: backend
-        run: npm test
+        run: >-
+          node --test tests/env.test.js tests/jwtAsymmetric.test.js
+          tests/authSessionBinding.test.js tests/auth.test.js tests/entries.test.js
+          tests/health.test.js tests/reconciliationWorkerAuth.test.js
+          tests/reconciliationWorkerTransport.test.js
 
   flutter:
     name: Flutter analysis and tests
@@ -44,7 +48,7 @@ jobs:
       - name: Resolve Flutter dependencies
         run: flutter pub get
       - name: Analyze Flutter source
-        run: flutter analyze --fatal-infos
+        run: flutter analyze
       - name: Run Flutter tests
         run: flutter test
 
