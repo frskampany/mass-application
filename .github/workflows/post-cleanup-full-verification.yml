@@ -72,6 +72,9 @@ jobs:
         run: npm run db:migrate:test
       - working-directory: backend
         run: node scripts/rehearse-staged-migrations.js
+      - name: Run database-backed Mass Type concurrency tests
+        working-directory: backend
+        run: node --test tests/concurrency.massTypes.test.js
       - working-directory: backend
         run: |
           node --input-type=module <<'NODE'
