@@ -1,6 +1,9 @@
-name: Manual production-readiness verification
+name: Production-readiness verification
 
 on:
+  push:
+    branches:
+      - production-readiness/hardening
   workflow_dispatch:
 
 permissions:
