@@ -5,7 +5,7 @@ import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 // The service modules create their mutable test hooks when they are imported.
 process.env.NODE_ENV = 'test';
 
-const [{ createApp }, { signLegacyTestAccessToken }, { testHooks: entryHooks }, { testHooks: massHooks }, database] =
+const [{ createApp }, { createTestJwtConfig, signTestAccessToken }, { testHooks: entryHooks }, { testHooks: massHooks }, database] =
   await Promise.all([
     import('../src/app.js'),
     import('./helpers/testJwtConfig.js'),
