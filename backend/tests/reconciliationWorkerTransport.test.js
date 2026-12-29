@@ -92,6 +92,16 @@ describe('reconciliation worker private transport boundary', () => {
     assert.equal(options.path, '/health');
   });
 
+  it('uses the private DNS lookup and hostname SNI for the worker TLS connection', async () => {
+    const lookup = () => {};
+    const fake = fakeResponseRequest(200, { success: true, status: 'ready' });
+    await requestWorkerHealth({ ...config, host: 'worker.internal', lookup }, bearer, { requestImpl: fake.requestImpl });
+    const options = fake.getOptions();
+    assert.equal(options.lookup, lookup);
+    assert.equal(options.servername, 'worker.internal');
+    assert.equal(options.rejectUnauthorized, true);
+  });
+
   it('rejects a worker certificate whose IP SAN does not match the configured target', () => {
     assert.equal(checkWorkerServerIdentity('127.0.0.1', { subjectaltname: 'IP Address:127.0.0.1' }), undefined);
     assert.ok(checkWorkerServerIdentity('127.0.0.1', { subjectaltname: 'IP Address:127.0.0.2' }) instanceof Error);
