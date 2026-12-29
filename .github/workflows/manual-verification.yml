@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   backend:
@@ -37,25 +37,6 @@ jobs:
           tests/authSessionBinding.test.js tests/auth.test.js tests/entries.test.js
           tests/health.test.js tests/reconciliationWorkerAuth.test.js
           tests/reconciliationWorkerTransport.test.js
-      - name: Remove unused native bcrypt and regenerate lockfile
-        working-directory: backend
-        run: |
-          set -euo pipefail
-          npm uninstall bcrypt --ignore-scripts
-          npm ci
-          node --test tests/env.test.js tests/jwtAsymmetric.test.js tests/authSessionBinding.test.js tests/auth.test.js tests/entries.test.js tests/health.test.js tests/reconciliationWorkerAuth.test.js tests/reconciliationWorkerTransport.test.js
-          npm audit --json > /tmp/mass-register-npm-audit-after.json || true
-          node --input-type=module -e "import fs from 'node:fs'; const r=JSON.parse(fs.readFileSync('/tmp/mass-register-npm-audit-after.json','utf8')); console.log('Post-cleanup audit:', JSON.stringify(r.metadata?.vulnerabilities ?? {}));"
-      - name: Commit verified bcrypt removal
-        run: |
-          set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add backend/package.json backend/package-lock.json
-          if ! git diff --cached --quiet; then
-            git commit -m "chore(backend): remove unused native bcrypt dependency"
-            git push origin HEAD:production-readiness/hardening
-          fi
 
   flutter:
     name: Flutter analysis and tests
