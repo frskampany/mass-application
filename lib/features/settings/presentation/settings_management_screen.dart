@@ -9,7 +9,6 @@ import '../../../core/widgets/responsive_scaffold.dart';
 import '../../auth/presentation/auth_providers.dart';
 import '../../register/presentation/register_providers.dart';
 import '../../register/domain/mass_type.dart';
-import '../../register/data/register_repository.dart';
 
 class SettingsManagementScreen extends ConsumerWidget {
   const SettingsManagementScreen({super.key});
