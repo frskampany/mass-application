@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 
 // The service modules create their mutable test hooks when they are imported.
@@ -33,6 +34,7 @@ let app;
 let server;
 let baseUrl;
 let serverClosePromise;
+let fixturePool;
 let requestSequence = 0;
 let hookResetSafe = true;
 const TEST_USER_ID = randomUUID();
@@ -78,7 +80,7 @@ function initTestPool() {
   if (
     parsedUrl.href !== testUrl ||
     !['postgres:', 'postgresql:'].includes(parsedUrl.protocol) ||
-    parsedUrl.username !== 'mass_register_test_user' ||
+    parsedUrl.username !== (process.env.TEST_DATABASE_USER ?? 'mass_register_test_user') ||
     parsedUrl.password === '' ||
     hostname !== '127.0.0.1' ||
     parsedUrl.port !== '5432' ||
@@ -97,6 +99,27 @@ function initTestPool() {
     process.exit(1);
   }
   return pool;
+}
+
+/** Privileged connection is restricted to exact fixture seed/cleanup on CI PostgreSQL. */
+function initFixturePool() {
+  const fixtureUrl = process.env.TEST_FIXTURE_DATABASE_URL;
+  const approved = process.env.APPROVED_TEST_FIXTURE_DATABASE_URL;
+  if (!fixtureUrl || fixtureUrl !== approved) {
+    throw new Error('An approved disposable fixture database URL is required');
+  }
+  const parsed = new URL(fixtureUrl);
+  if (
+    parsed.protocol !== 'postgresql:' ||
+    parsed.username !== 'mass_register_test_user' ||
+    parsed.hostname !== '127.0.0.1' ||
+    parsed.port !== '5432' ||
+    parsed.pathname !== '/mass_register_test' ||
+    parsed.search || parsed.hash
+  ) {
+    throw new Error('Fixture database must be the approved local disposable PostgreSQL database');
+  }
+  return new pg.Pool({ connectionString: fixtureUrl });
 }
 
 function request(method, path, token, body) {
@@ -474,7 +497,8 @@ before(async () => {
   // CI rehearses migration 011 before the suite. Seed only these disposable
   // test identities through the migration's explicit fixture-only bypass;
   // restore every trigger before exercising the real API write path.
-  const pool = getPool();
+  fixturePool = initFixturePool();
+  const pool = fixturePool;
   await pool.query('ALTER TABLE public.parishes DISABLE TRIGGER trg_parishes_identity_boundary');
   await pool.query('ALTER TABLE public.users DISABLE TRIGGER trg_users_identity_boundary');
   await pool.query('ALTER TABLE public.refresh_tokens DISABLE TRIGGER trg_refresh_tokens_identity_boundary');
@@ -593,7 +617,7 @@ after(async () => {
       );
     } else {
       try {
-        const pool = getPool();
+        const pool = fixturePool;
         const createdIds = { entryIds: [], massTypeIds: [] };
         reconcileCreatedIds([...serverRequestOperations.values()], createdIds);
         // Exact-ID cleanup is limited to this approved disposable local database.
@@ -633,7 +657,10 @@ after(async () => {
   }
 
   const poolCloseOutcome = Promise.resolve()
-    .then(() => closePool())
+    .then(async () => {
+      await closePool();
+      if (fixturePool) await fixturePool.end();
+    })
     .then(
       () => ({ closed: true }),
       (error) => ({ closed: false, error })
