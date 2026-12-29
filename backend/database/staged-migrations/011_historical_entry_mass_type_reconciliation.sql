@@ -2687,7 +2687,7 @@ BEGIN
   -- temporary membership is revoked immediately before COMMIT.
   FOR role_row IN SELECT r.oid, r.rolname FROM pg_catalog.pg_roles r
                   WHERE r.rolcanlogin AND NOT r.rolsuper
-                    AND r.oid <> pg_catalog.current_user::pg_catalog.regrole
+                    AND r.oid <> CURRENT_USER::pg_catalog.regrole
   LOOP
     IF EXISTS (
       SELECT 1 FROM (VALUES
