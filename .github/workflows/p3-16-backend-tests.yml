@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - "p3-16-render-private-dns-mtls-support"
+  pull_request:
+    branches:
+      - "p3-15-render-private-service-deploy-gate"
   workflow_dispatch:
 
 jobs:
