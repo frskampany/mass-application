@@ -2351,6 +2351,16 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.identity_mutation_proofs TO mass_
 GRANT USAGE, SELECT ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
   TO mass_register_reconciliation_owner;
 
+-- Move legacy identity tables under the isolated NOLOGIN owner. The current
+-- migrator retains only temporary SET membership; API and worker access is
+-- re-granted below from this owner after the transfer.
+ALTER TABLE public.users OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.parishes OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.entries OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.mass_types OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.refresh_tokens OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.invitations OWNER TO mass_register_reconciliation_owner;
+
 -- ACL changes on objects transferred to the NOLOGIN owner must execute as
 -- that owner. Existing application tables above remain owned by the migrator.
 SET LOCAL ROLE mass_register_reconciliation_owner;
@@ -2361,6 +2371,7 @@ REVOKE ALL PRIVILEGES ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
 RESET ROLE;
 
 GRANT USAGE ON SCHEMA public TO mass_register_api;
+SET LOCAL ROLE mass_register_reconciliation_owner;
 GRANT SELECT (id, name, email, password_hash, role, parish_id, created_at, updated_at)
   ON public.users TO mass_register_api;
 GRANT SELECT (id, name, status, created_at, updated_at) ON public.parishes TO mass_register_api;
@@ -2384,7 +2395,6 @@ GRANT UPDATE (name) ON public.mass_types TO mass_register_api;
 GRANT DELETE ON public.mass_types TO mass_register_api;
 GRANT INSERT (user_id, action, details) ON public.audit_logs TO mass_register_api;
 GRANT SELECT, INSERT, UPDATE ON public.parish_creation_idempotency TO mass_register_api;
-SET LOCAL ROLE mass_register_reconciliation_owner;
 GRANT EXECUTE ON FUNCTION public.protected_redeem_registration_invitation(CHAR, VARCHAR, VARCHAR, TEXT),
   public.protected_create_auth_session(UUID, CHAR, TIMESTAMPTZ, VARCHAR),
   public.protected_create_parish(UUID, UUID, VARCHAR),
@@ -2410,16 +2420,14 @@ REVOKE ALL ON FUNCTION public.historical_entry_type_snapshot_hash(TEXT),
   public.get_historical_reconciliation_mass_type_catalogue_page(UUID, UUID, UUID, INTEGER),
   public.record_historical_reconciliation_export_audit_event(UUID, UUID, UUID, BYTEA, TEXT, TEXT)
   FROM mass_register_reconciliation_worker;
--- Grant reads on legacy application tables as their existing owner/migrator;
--- the protected NOLOGIN owner has no grant option on these unrelated tables.
-RESET ROLE;
+-- Grant the worker only the scoped reads required by its authentication checks.
+SET LOCAL ROLE mass_register_reconciliation_owner;
 GRANT SELECT (id, role, parish_id) ON public.users TO mass_register_reconciliation_worker;
 GRANT SELECT (id, status) ON public.parishes TO mass_register_reconciliation_worker;
 GRANT SELECT (id, user_id, expires_at, revoked_at) ON public.refresh_tokens
   TO mass_register_reconciliation_worker;
 GRANT USAGE ON SCHEMA public TO mass_register_reconciliation_worker;
 -- The reconciliation inventory functions are owned by the protected owner.
-SET LOCAL ROLE mass_register_reconciliation_owner;
 GRANT EXECUTE ON FUNCTION public.get_historical_entry_inventory_page(UUID, UUID, UUID, INTEGER)
   TO mass_register_reconciliation_worker;
 GRANT EXECUTE ON FUNCTION public.get_historical_reconciliation_mass_type_catalogue_page(UUID, UUID, UUID, INTEGER)
