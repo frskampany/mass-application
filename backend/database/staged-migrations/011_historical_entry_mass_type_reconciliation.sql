@@ -195,8 +195,18 @@ BEGIN
      AND NOT current_role_is_super AND NOT current_role_is_neon_admin THEN
     RAISE EXCEPTION 'Migration 011 requires controlled CREATE access to public';
   END IF;
+
+  -- Neon creates a provider-managed ADMIN membership with SET disabled. Add a
+  -- narrowly scoped self-membership with SET enabled so ownership can be
+  -- transferred to the NOLOGIN owner role without granting it to other users.
+  IF neon_managed THEN
+    EXECUTE pg_catalog.format(
+      'GRANT %I TO CURRENT_USER WITH INHERIT FALSE, SET TRUE',
+      'mass_register_reconciliation_owner'
+    );
+  END IF;
 END;
-$$;
+$;
 
 -- Serialize with staged migrations 008/009 and participating entry writers.
 SELECT pg_catalog.pg_advisory_xact_lock(741205, 92008);
@@ -2229,7 +2239,7 @@ ALTER TABLE public.historical_reconciliation_application_proofs OWNER TO mass_re
 ALTER TABLE public.historical_reconciliation_application_progress OWNER TO mass_register_reconciliation_owner;
 ALTER TABLE public.historical_reconciliation_export_audit_events OWNER TO mass_register_reconciliation_owner;
 ALTER TABLE public.identity_mutation_proofs OWNER TO mass_register_reconciliation_owner;
-ALTER SEQUENCE public.identity_mutation_proofs_proof_id_seq OWNER TO mass_register_reconciliation_owner;
+-- The identity sequence ownership follows its table during ALTER TABLE OWNER.
 
 -- The Mass Type name-history trigger runs on API inserts/renames. Keep its
 -- table write behind the protected owner instead of granting history-table DML
@@ -2267,21 +2277,21 @@ ALTER FUNCTION public.protected_revoke_all_user_sessions(UUID, UUID, UUID) OWNER
 
 -- Future owner-created objects default to private. Per-operation grants below
 -- are the only supported way to expose a protected function.
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner
+ALTER DEFAULT PRIVILEGES
   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner
+ALTER DEFAULT PRIVILEGES
   REVOKE ALL ON TABLES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner
+ALTER DEFAULT PRIVILEGES
   REVOKE ALL ON SEQUENCES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner
+ALTER DEFAULT PRIVILEGES
   REVOKE USAGE ON TYPES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE ALL ON TABLES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE ALL ON SEQUENCES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE USAGE ON TYPES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
 
 REVOKE ALL PRIVILEGES ON TABLE public.users, public.parishes, public.entries, public.mass_types,
@@ -2334,6 +2344,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.identity_mutation_proofs TO mass_
 GRANT USAGE, SELECT ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
   TO mass_register_reconciliation_owner;
 
+-- ACL changes on objects transferred to the NOLOGIN owner must execute as
+-- that owner. Existing application tables above remain owned by the migrator.
+SET LOCAL ROLE mass_register_reconciliation_owner;
 REVOKE ALL PRIVILEGES ON SEQUENCE public.historical_reconciliation_reviewer_event_order_seq
   FROM PUBLIC, mass_register_reconciliation_worker;
 REVOKE ALL PRIVILEGES ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
@@ -2399,6 +2412,8 @@ GRANT EXECUTE ON FUNCTION public.get_historical_reconciliation_mass_type_catalog
   TO mass_register_reconciliation_worker;
 GRANT EXECUTE ON FUNCTION public.record_historical_reconciliation_export_audit_event(UUID, UUID, UUID, BYTEA, TEXT, TEXT)
   TO mass_register_reconciliation_worker;
+
+RESET ROLE;
 
 -- Fail closed if ownership or effective privileges exceed this allowlist.
 DO $$
@@ -4106,24 +4121,26 @@ ALTER FUNCTION public.protected_authorize_entry_write(UUID,UUID,UUID,UUID,TEXT,B
 ALTER FUNCTION public.protected_authorize_mass_type_write(UUID,UUID,UUID,UUID,TEXT) OWNER TO mass_register_reconciliation_owner;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mass_register_api_write_permits TO mass_register_reconciliation_owner;
 
--- Neon automatically grants the creating role ADMIN/SET membership in each
--- newly-created role. Once ownership transfers are complete, remove those
--- bootstrap memberships so the protected owner, API and worker roles have no
--- unintended membership edges. This is deliberately before final ACL checks.
-DO $$
-DECLARE
-  v_neon_managed BOOLEAN;
+RESET ROLE;
+
+-- Remove only the temporary self-grant; the provider-managed creator edge is
+-- owned by Neon and remains untouched.
+DO $
+DECLARE v_neon_managed BOOLEAN;
 BEGIN
   SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
     INTO v_neon_managed;
   IF v_neon_managed THEN
-    EXECUTE pg_catalog.format('REVOKE %I FROM CURRENT_USER', 'mass_register_reconciliation_owner');
-    EXECUTE pg_catalog.format('REVOKE %I FROM CURRENT_USER', 'mass_register_api');
-    EXECUTE pg_catalog.format('REVOKE %I FROM CURRENT_USER', 'mass_register_reconciliation_worker');
+    EXECUTE pg_catalog.format(
+      'REVOKE %I FROM CURRENT_USER GRANTED BY CURRENT_USER',
+      'mass_register_reconciliation_owner'
+    );
   END IF;
 END;
-$$;
+$;
 
+-- The final protected objects have now been transferred to the NOLOGIN owner.
+SET LOCAL ROLE mass_register_reconciliation_owner;
 REVOKE ALL ON TABLE public.historical_reconciliation_operation_ledger,
   public.historical_reconciliation_designation_current,public.historical_reconciliation_designation_events,
   public.historical_reconciliation_batch_participants,public.historical_reconciliation_selections,
