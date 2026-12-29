@@ -128,7 +128,7 @@ async function main() {
       result.preserved_history !== 2 ||
       result.completed_migrations !== 6
     ) {
-      throw new Error('Staged migration postconditions did not match the synthetic fixture');
+      throw new Error('Staged migration postconditions mismatch: ' + JSON.stringify(result));
     }
 
     process.stdout.write(
