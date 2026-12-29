@@ -4309,7 +4309,9 @@ BEGIN
     ]) AS rel LOOP
       IF pg_catalog.has_table_privilege(v_login.oid,r.rel,'SELECT') OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'INSERT')
          OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'UPDATE') OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'DELETE')
-         OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRUNCATE') OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'REFERENCES')
+         OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRUNCATE')
+         OR (pg_catalog.has_table_privilege(v_login.oid,r.rel,'REFERENCES')
+             AND v_login.oid <> pg_catalog.to_regrole(SESSION_USER)::OID)
          OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRIGGER')
          OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'SELECT') OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'INSERT')
          OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'UPDATE') OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'REFERENCES') THEN
