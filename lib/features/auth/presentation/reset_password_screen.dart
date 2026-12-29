@@ -7,7 +7,9 @@ import '../domain/auth_exceptions.dart';
 import 'auth_providers.dart';
 
 class ResetPasswordScreen extends ConsumerStatefulWidget {
-  const ResetPasswordScreen({super.key});
+  const ResetPasswordScreen({super.key, required this.token});
+
+  final String token;
 
   @override
   ConsumerState<ResetPasswordScreen> createState() =>
@@ -19,7 +21,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
   bool _loading = false;
-  final String _resetToken = Uri.base.queryParameters['token'] ?? '';
+  String get _resetToken => widget.token;
   bool _obscure = true;
 
   @override
