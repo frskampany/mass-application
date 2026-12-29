@@ -87,9 +87,9 @@ jobs:
           END $ci$;
           GRANT mass_register_api TO mass_register_ci_api_login WITH INHERIT TRUE, SET TRUE;
           -- Simulate Neon-managed creator memberships: ADMIN only, no INHERIT or SET.
-          GRANT mass_register_reconciliation_owner TO postgres WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
-          GRANT mass_register_api TO postgres WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
-          GRANT mass_register_reconciliation_worker TO postgres WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+          GRANT mass_register_reconciliation_owner TO mass_register_test_user WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+          GRANT mass_register_api TO mass_register_test_user WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+          GRANT mass_register_reconciliation_worker TO mass_register_test_user WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
           SQL
       - name: Rehearse protected reconciliation migration in isolated CI database
         working-directory: backend
