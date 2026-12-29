@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS public.refresh_tokens (
   created_at TIMESTAMPTZ NOT NULL DEFAULT pg_catalog.now()
 );
 
-CREATE INDEX IF NOT EXISTS public.idx_refresh_tokens_user_id ON public.refresh_tokens (user_id);
-CREATE INDEX IF NOT EXISTS public.idx_refresh_tokens_expires_at ON public.refresh_tokens (expires_at);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user_id ON public.refresh_tokens (user_id);
+CREATE INDEX IF NOT EXISTS idx_refresh_tokens_expires_at ON public.refresh_tokens (expires_at);
 
 COMMIT;
