@@ -4126,26 +4126,6 @@ ALTER FUNCTION public.consume_mass_register_api_write_permit() OWNER TO mass_reg
 ALTER FUNCTION public.assert_mass_register_api_write_permit_consumed() OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.protected_authorize_entry_write(UUID,UUID,UUID,UUID,TEXT,BOOLEAN) OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.protected_authorize_mass_type_write(UUID,UUID,UUID,UUID,TEXT) OWNER TO mass_register_reconciliation_owner;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.mass_register_api_write_permits TO mass_register_reconciliation_owner;
-
-RESET ROLE;
-
--- Remove only the temporary self-grant; the provider-managed creator edge is
--- owned by Neon and remains untouched.
-DO $
-DECLARE v_neon_managed BOOLEAN;
-BEGIN
-  SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
-    INTO v_neon_managed;
-  IF v_neon_managed THEN
-    EXECUTE pg_catalog.format(
-      'REVOKE %I FROM CURRENT_USER GRANTED BY CURRENT_USER',
-      'mass_register_reconciliation_owner'
-    );
-  END IF;
-END;
-$;
-
 -- The final protected objects have now been transferred to the NOLOGIN owner.
 SET LOCAL ROLE mass_register_reconciliation_owner;
 REVOKE ALL ON TABLE public.historical_reconciliation_operation_ledger,
@@ -4453,7 +4433,25 @@ BEGIN
         v_login.rolname,v_function.proname;
     END LOOP;
   END LOOP;
-END $$;
+END $;
+
+RESET ROLE;
+
+-- Remove only the temporary self-grant; the provider-managed creator edge is
+-- owned by Neon and remains untouched.
+DO $
+DECLARE v_neon_managed BOOLEAN;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+    INTO v_neon_managed;
+  IF v_neon_managed THEN
+    EXECUTE pg_catalog.format(
+      'REVOKE %I FROM CURRENT_USER GRANTED BY CURRENT_USER',
+      'mass_register_reconciliation_owner'
+    );
+  END IF;
+END;
+$;
 
 INSERT INTO public.staged_migration_completions (migration_key, completed_at)
 VALUES ('011_historical_entry_mass_type_reconciliation', pg_catalog.now())
