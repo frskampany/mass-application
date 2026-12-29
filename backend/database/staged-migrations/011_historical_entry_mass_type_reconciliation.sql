@@ -4433,7 +4433,7 @@ BEGIN
         v_login.rolname,v_function.proname;
     END LOOP;
   END LOOP;
-END $;
+END $$;
 
 RESET ROLE;
 
