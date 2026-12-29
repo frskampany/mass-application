@@ -34,13 +34,17 @@ async function requireMassTypeSchema(db) {
   await assertTenantSchema(db, { massTypes: true, entryLinks: true, massTypeDefaults: true });
 }
 
-async function beginMassTypeWrite(db) {
+async function beginMassTypeWrite(db, trackWaitingPid = false) {
   if (typeof db.connect !== 'function') {
     throw new ApiError(503, 'A transaction-capable database connection is required', 'DATABASE_UNAVAILABLE');
   }
   const client = await db.connect();
   try {
     await client.query('BEGIN');
+    if (trackWaitingPid && process.env.NODE_ENV === 'test') {
+      const waitingPid = await client.query('SELECT pg_backend_pid() AS pid');
+      testHooks._waitingPid = waitingPid.rows[0].pid;
+    }
     // Catalogue mutations exclude shared-gate entry writes and reconciliation
     // chunks while the target type is being changed.
     await client.query('SELECT pg_catalog.pg_advisory_xact_lock(741205, 92008)');
