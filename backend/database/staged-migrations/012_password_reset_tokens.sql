@@ -10,7 +10,13 @@ DO $$ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_api' AND NOT rolcanlogin) THEN
     RAISE EXCEPTION 'Migration 012 requires protected owner and API roles';
   END IF;
-END $$;
+END $;
+
+-- Temporarily assume the protected owner role for the token table, functions,
+-- and completion marker. The membership is revoked before this transaction ends.
+GRANT mass_register_reconciliation_owner TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+SET LOCAL ROLE mass_register_reconciliation_owner;
+
 CREATE TABLE public.password_reset_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
@@ -57,4 +63,6 @@ REVOKE ALL ON FUNCTION public.protected_create_password_reset_token(VARCHAR, CHA
 REVOKE ALL ON FUNCTION public.protected_consume_password_reset_token(CHAR, VARCHAR) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.protected_create_password_reset_token(VARCHAR, CHAR), public.protected_consume_password_reset_token(CHAR, VARCHAR) TO mass_register_api;
 INSERT INTO public.staged_migration_completions(migration_key, completed_at) VALUES ('012_password_reset_tokens', pg_catalog.now());
+RESET ROLE;
+REVOKE mass_register_reconciliation_owner FROM CURRENT_USER;
 COMMIT;
