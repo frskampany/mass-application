@@ -88,7 +88,6 @@ jobs:
               CREATE ROLE mass_register_ci_api_login LOGIN INHERIT PASSWORD 'ci-only-api-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
             END IF;
           END $ci$;
-          GRANT mass_register_api TO mass_register_ci_api_login WITH INHERIT TRUE, SET TRUE;
           -- Model the Neon provider role used by the migration's privilege gate.
           GRANT neon_superuser TO mass_register_test_user WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;
           -- Simulate Neon-managed creator memberships: ADMIN only, no INHERIT or SET.
@@ -115,6 +114,11 @@ jobs:
         run: |
           set -euo pipefail
           psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file database/staged-migrations/011_historical_entry_mass_type_reconciliation.sql
+      - name: Grant API role to isolated CI login after protected ownership setup
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "GRANT mass_register_api TO mass_register_ci_api_login WITH INHERIT TRUE, SET TRUE"
       - name: Check backend test syntax
         working-directory: backend
         run: node --check tests/concurrency.massTypes.test.js
