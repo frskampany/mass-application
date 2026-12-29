@@ -4297,7 +4297,11 @@ BEGIN
         AND acl.privilege_type='REFERENCES' AND NOT acl.is_grantable
       )
   ) THEN RAISE EXCEPTION 'Reconciliation tables have unexpected named or PUBLIC grants'; END IF;
-  FOR v_login IN SELECT oid,rolname FROM pg_catalog.pg_roles WHERE rolcanlogin AND NOT rolsuper LOOP
+  FOR v_login IN
+    SELECT oid,rolname FROM pg_catalog.pg_roles
+    WHERE rolcanlogin AND NOT rolsuper
+      AND oid <> pg_catalog.to_regrole(SESSION_USER)::OID
+  LOOP
     FOR r IN SELECT unnest(ARRAY[
       'public.historical_reconciliation_operation_ledger'::pg_catalog.regclass,
       'public.historical_reconciliation_designation_current'::pg_catalog.regclass,
