@@ -5,6 +5,7 @@ SET LOCAL search_path TO pg_catalog, public;
 -- Temporarily assume the protected owner role for the preflight and all protected
 -- objects. The membership is revoked before this transaction ends.
 GRANT mass_register_reconciliation_owner TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+GRANT SELECT ON TABLE public.staged_migration_completions TO mass_register_reconciliation_owner;
 SET LOCAL ROLE mass_register_reconciliation_owner;
 
 DO $$ BEGIN
@@ -64,5 +65,6 @@ REVOKE ALL ON FUNCTION public.protected_consume_password_reset_token(CHAR, VARCH
 GRANT EXECUTE ON FUNCTION public.protected_create_password_reset_token(VARCHAR, CHAR), public.protected_consume_password_reset_token(CHAR, VARCHAR) TO mass_register_api;
 INSERT INTO public.staged_migration_completions(migration_key, completed_at) VALUES ('012_password_reset_tokens', pg_catalog.now());
 RESET ROLE;
+REVOKE SELECT ON TABLE public.staged_migration_completions FROM mass_register_reconciliation_owner;
 REVOKE mass_register_reconciliation_owner FROM CURRENT_USER;
 COMMIT;
