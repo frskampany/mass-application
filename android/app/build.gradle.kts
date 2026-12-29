@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+val releaseSigningPropertiesFile = rootProject.file("key.properties")
+val releaseSigningProperties = Properties().apply {
+    if (releaseSigningPropertiesFile.exists()) {
+        releaseSigningPropertiesFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -16,21 +25,27 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.massregister.mass_register"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            keyAlias = releaseSigningProperties.getProperty("keyAlias")
+            keyPassword = releaseSigningProperties.getProperty("keyPassword")
+            storeFile = releaseSigningProperties.getProperty("storeFile")?.let { file(it) }
+            storePassword = releaseSigningProperties.getProperty("storePassword")
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // Release builds must use the private upload keystore configured in
+            // android/key.properties. Never fall back to the public debug key.
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 }
@@ -47,4 +62,30 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// Fail closed when someone requests a release artifact without a complete,
+// existing upload keystore. Debug builds remain usable without signing secrets.
+gradle.taskGraph.whenReady {
+    val releaseArtifactRequested = allTasks.any { task ->
+        task.name.contains("Release", ignoreCase = true) &&
+            (task.name.startsWith("assemble", ignoreCase = true) ||
+                task.name.startsWith("bundle", ignoreCase = true) ||
+                task.name.startsWith("package", ignoreCase = true))
+    }
+    if (releaseArtifactRequested) {
+        val requiredProperties = listOf("keyAlias", "keyPassword", "storeFile", "storePassword")
+        val missingProperties = requiredProperties.filter {
+            releaseSigningProperties.getProperty(it).isNullOrBlank()
+        }
+        require(missingProperties.isEmpty()) {
+            "Release signing is not configured. Copy android/key.properties.example to " +
+                "android/key.properties and fill in all required values. Missing: " +
+                missingProperties.joinToString(", ")
+        }
+        val configuredKeystore = file(releaseSigningProperties.getProperty("storeFile"))
+        require(configuredKeystore.isFile) {
+            "Release keystore does not exist at: ${configuredKeystore.absolutePath}"
+        }
+    }
 }
