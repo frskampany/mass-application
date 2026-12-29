@@ -470,6 +470,15 @@ async function cleanupCreated(token, createdIds, pendingRequests) {
 
 before(async () => {
   initTestPool();
+
+  // CI rehearses migration 011 before the suite. Seed only these disposable
+  // test identities through the migration's explicit fixture-only bypass;
+  // restore every trigger before exercising the real API write path.
+  const pool = getPool();
+  await pool.query('ALTER TABLE public.parishes DISABLE TRIGGER trg_parishes_identity_boundary');
+  await pool.query('ALTER TABLE public.users DISABLE TRIGGER trg_users_identity_boundary');
+  await pool.query('ALTER TABLE public.refresh_tokens DISABLE TRIGGER trg_refresh_tokens_identity_boundary');
+  try {
   testParishProvisioned = true;
   await getPool().query(
     `INSERT INTO parishes (id, name, status) VALUES ($1, $2, 'active')`,
@@ -487,13 +496,18 @@ before(async () => {
      VALUES ($1, $2, $3, $4, 'user', $5)`,
     [TEST_USER_ID, 'Concurrency Test User', TEST_USER_EMAIL, 'test-only-no-login', TEST_PARISH_ID]
   );
-  await getPool().query(
+  await pool.query(
     `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at)
      VALUES
        ($1, $2, pg_catalog.repeat('a', 64), pg_catalog.now() + INTERVAL '1 hour'),
        ($3, $4, pg_catalog.repeat('b', 64), pg_catalog.now() + INTERVAL '1 hour')`,
     [TEST_ADMIN_SESSION_ID, TEST_ADMIN_ID, TEST_USER_SESSION_ID, TEST_USER_ID]
   );
+  } finally {
+    await pool.query('ALTER TABLE public.refresh_tokens ENABLE TRIGGER trg_refresh_tokens_identity_boundary');
+    await pool.query('ALTER TABLE public.users ENABLE TRIGGER trg_users_identity_boundary');
+    await pool.query('ALTER TABLE public.parishes ENABLE TRIGGER trg_parishes_identity_boundary');
+  }
 });
 
 beforeEach(async () => {
