@@ -73,7 +73,7 @@ class _CholliyathScreenState extends ConsumerState<CholliyathScreen> {
     List<MassEntry> allEntries,
     List<MassType> allTypes, {
     required bool catalogueIsCached,
-  ) {
+  }) {
     final colors = Theme.of(context).extension<RegisterColors>();
     final cholliyathTypes =
         allTypes
