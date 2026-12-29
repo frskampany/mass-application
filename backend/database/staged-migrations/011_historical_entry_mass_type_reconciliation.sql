@@ -119,6 +119,9 @@ DECLARE
   worker_role_oid OID;
   api_role_oid OID;
   current_role_is_super BOOLEAN;
+  current_role_is_neon_admin BOOLEAN;
+  current_role_oid OID;
+  neon_managed BOOLEAN;
 BEGIN
   SELECT oid INTO owner_role_oid
   FROM pg_catalog.pg_roles
@@ -136,32 +139,46 @@ BEGIN
   WHERE rolname = 'mass_register_api'
     AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
     AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit;
-  SELECT rolsuper INTO current_role_is_super
-  FROM pg_catalog.pg_roles WHERE rolname = CURRENT_USER;
+  SELECT r.oid, r.rolsuper INTO current_role_oid, current_role_is_super
+  FROM pg_catalog.pg_roles r WHERE r.rolname = CURRENT_USER;
+  SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+    INTO neon_managed;
+  current_role_is_neon_admin := neon_managed
+    AND pg_catalog.pg_has_role(CURRENT_USER, 'neon_superuser', 'USAGE');
 
   IF owner_role_oid IS NULL OR worker_role_oid IS NULL OR api_role_oid IS NULL
      OR owner_role_oid = worker_role_oid OR owner_role_oid = api_role_oid
      OR worker_role_oid = api_role_oid THEN
     RAISE EXCEPTION 'Migration 011 requires the separately provisioned NOLOGIN API/owner roles and restricted worker LOGIN role';
   END IF;
-  IF current_role_is_super IS DISTINCT FROM TRUE THEN
-    RAISE EXCEPTION 'Migration 011 requires a database superuser to establish the protected owner and worker grants';
+  IF current_role_is_super IS DISTINCT FROM TRUE
+     AND current_role_is_neon_admin IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'Migration 011 requires PostgreSQL superuser or Neon neon_superuser privileges to establish protected ownership and grants';
   END IF;
+
+  -- Neon grants the creating role ADMIN/SET membership in each newly-created
+  -- role (with INHERIT disabled). Permit only that temporary bootstrap edge;
+  -- it is revoked after all protected objects have been transferred.
   IF pg_catalog.pg_has_role(worker_role_oid, owner_role_oid, 'MEMBER')
      OR EXISTS (
        SELECT 1 FROM pg_catalog.pg_auth_members m
-       WHERE m.member = worker_role_oid OR m.roleid = worker_role_oid
+       WHERE (m.member = worker_role_oid OR m.roleid = worker_role_oid)
+         AND NOT (neon_managed AND m.roleid = worker_role_oid
+           AND m.member = current_role_oid AND m.admin_option AND m.set_option)
      ) THEN
-    RAISE EXCEPTION 'The reconciliation worker must have no role memberships or grantees';
+    RAISE EXCEPTION 'The reconciliation worker must have no role memberships or grantees except the temporary Neon creator membership';
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_auth_members m
-    WHERE m.member = owner_role_oid OR m.roleid = owner_role_oid
+    WHERE (m.member = owner_role_oid OR m.roleid = owner_role_oid)
+      AND NOT (neon_managed AND m.roleid = owner_role_oid
+        AND m.member = current_role_oid AND m.admin_option AND m.set_option)
   ) THEN
-    RAISE EXCEPTION 'The reconciliation owner must have no role memberships or grantees';
+    RAISE EXCEPTION 'The reconciliation owner must have no role memberships or grantees except the temporary Neon creator membership';
   END IF;
   IF EXISTS (
-    SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member = api_role_oid
+    SELECT 1 FROM pg_catalog.pg_auth_members m
+    WHERE m.member = api_role_oid
   ) THEN
     RAISE EXCEPTION 'mass_register_api must not inherit other database roles';
   END IF;
@@ -169,7 +186,7 @@ BEGIN
     RAISE EXCEPTION 'The reconciliation worker must not have CREATE on public';
   END IF;
   IF NOT pg_catalog.has_schema_privilege(CURRENT_USER, 'public', 'CREATE')
-     AND NOT current_role_is_super THEN
+     AND NOT current_role_is_super AND NOT current_role_is_neon_admin THEN
     RAISE EXCEPTION 'Migration 011 requires controlled CREATE access to public';
   END IF;
 END;
@@ -4082,6 +4099,24 @@ ALTER FUNCTION public.assert_mass_register_api_write_permit_consumed() OWNER TO 
 ALTER FUNCTION public.protected_authorize_entry_write(UUID,UUID,UUID,UUID,TEXT,BOOLEAN) OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.protected_authorize_mass_type_write(UUID,UUID,UUID,UUID,TEXT) OWNER TO mass_register_reconciliation_owner;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mass_register_api_write_permits TO mass_register_reconciliation_owner;
+
+-- Neon automatically grants the creating role ADMIN/SET membership in each
+-- newly-created role. Once ownership transfers are complete, remove those
+-- bootstrap memberships so the protected owner, API and worker roles have no
+-- unintended membership edges. This is deliberately before final ACL checks.
+DO $
+DECLARE
+  v_neon_managed BOOLEAN;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+    INTO v_neon_managed;
+  IF v_neon_managed THEN
+    EXECUTE pg_catalog.format('REVOKE %I FROM CURRENT_USER', 'mass_register_reconciliation_owner');
+    EXECUTE pg_catalog.format('REVOKE %I FROM CURRENT_USER', 'mass_register_api');
+    EXECUTE pg_catalog.format('REVOKE %I FROM CURRENT_USER', 'mass_register_reconciliation_worker');
+  END IF;
+END;
+$;
 
 REVOKE ALL ON TABLE public.historical_reconciliation_operation_ledger,
   public.historical_reconciliation_designation_current,public.historical_reconciliation_designation_events,
