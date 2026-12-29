@@ -10,7 +10,7 @@ DO $$ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_api' AND NOT rolcanlogin) THEN
     RAISE EXCEPTION 'Migration 012 requires protected owner and API roles';
   END IF;
-END $;
+END $$;
 
 -- Temporarily assume the protected owner role for the token table, functions,
 -- and completion marker. The membership is revoked before this transaction ends.
