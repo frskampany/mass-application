@@ -2,7 +2,12 @@
 -- Requires migration 011 to be safely rehearsed and completed first.
 BEGIN;
 SET LOCAL search_path TO pg_catalog, public;
-DO $$ BEGIN
+-- Temporarily assume the protected owner role for the preflight and all protected
+-- objects. The membership is revoked before this transaction ends.
+GRANT mass_register_reconciliation_owner TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
+SET LOCAL ROLE mass_register_reconciliation_owner;
+
+DO $ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.staged_migration_completions WHERE migration_key = '011_historical_entry_mass_type_reconciliation') THEN
     RAISE EXCEPTION 'Migration 012 requires successful completion of migration 011';
   END IF;
@@ -10,12 +15,7 @@ DO $$ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_api' AND NOT rolcanlogin) THEN
     RAISE EXCEPTION 'Migration 012 requires protected owner and API roles';
   END IF;
-END $$;
-
--- Temporarily assume the protected owner role for the token table, functions,
--- and completion marker. The membership is revoked before this transaction ends.
-GRANT mass_register_reconciliation_owner TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
-SET LOCAL ROLE mass_register_reconciliation_owner;
+END $;
 
 CREATE TABLE public.password_reset_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
