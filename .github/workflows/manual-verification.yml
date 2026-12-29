@@ -121,3 +121,6 @@ jobs:
             await pool.end();
           }
           NODE
+      - name: Run complete backend suite against disposable PostgreSQL 15
+        working-directory: backend
+        run: npm test
