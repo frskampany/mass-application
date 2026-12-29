@@ -93,8 +93,8 @@ ALTER TABLE public.mass_types
 -- Old global uniqueness prevented identical names in separate parishes.
 -- Legacy rows remain present and unassigned; new writes require a parish.
 DROP INDEX IF EXISTS public.idx_mass_types_lower_name;
-CREATE INDEX IF NOT EXISTS public.idx_mass_types_parish_id ON public.mass_types (parish_id);
-CREATE UNIQUE INDEX IF NOT EXISTS public.idx_mass_types_parish_lower_name
+CREATE INDEX IF NOT EXISTS idx_mass_types_parish_id ON public.mass_types (parish_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_mass_types_parish_lower_name
   ON public.mass_types (parish_id, LOWER(name))
   WHERE parish_id IS NOT NULL;
 
