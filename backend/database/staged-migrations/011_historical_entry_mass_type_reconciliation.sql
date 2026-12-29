@@ -3166,8 +3166,10 @@ DO $$ DECLARE t TEXT; BEGIN
     'historical_reconciliation_lifecycle_events','historical_reconciliation_rollback_operator_replacement_events',
     'historical_reconciliation_transition_evidence',
     'historical_reconciliation_rollback_evidence'] LOOP
-    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.reject_historical_reconciliation_append_only()', 'trg_'||t||'_append_only',t);
-    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE TRUNCATE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION public.reject_historical_reconciliation_append_only()', 'trg_'||t||'_no_truncate',t);
+    -- PostgreSQL identifiers are limited to 63 bytes. Hash the table name so
+    -- the row and statement trigger names remain short and collision-resistant.
+    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.reject_historical_reconciliation_append_only()', 'trg_hr_'||pg_catalog.substr(pg_catalog.md5(t),1,12)||'_ao',t);
+    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE TRUNCATE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION public.reject_historical_reconciliation_append_only()', 'trg_hr_'||pg_catalog.substr(pg_catalog.md5(t),1,12)||'_nt',t);
   END LOOP;
 END $$;
 
