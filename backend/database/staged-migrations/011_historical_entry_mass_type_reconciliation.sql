@@ -176,9 +176,14 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_auth_members m
     WHERE (m.member = owner_role_oid OR m.roleid = owner_role_oid)
-      AND NOT (neon_managed AND m.roleid = owner_role_oid
-        AND m.member = current_role_oid AND m.admin_option
-        AND NOT m.inherit_option AND NOT m.set_option)
+      AND NOT (
+        neon_managed AND m.roleid = owner_role_oid AND m.member = current_role_oid
+        AND (
+          (m.admin_option AND NOT m.inherit_option AND NOT m.set_option)
+          OR (NOT m.admin_option AND NOT m.inherit_option AND m.set_option
+              AND m.grantor = current_role_oid)
+        )
+      )
   ) THEN
     RAISE EXCEPTION 'The reconciliation owner must have no role memberships or grantees except the temporary Neon creator membership';
   END IF;
