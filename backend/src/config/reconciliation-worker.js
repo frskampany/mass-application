@@ -1,7 +1,8 @@
 import { createPrivateKey, createPublicKey, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { isPrivateOrLoopbackAddress, parsePort } from '../utils/privateNetwork.js';
+import net from 'node:net';
+import { isPrivateOrLoopbackAddress, isValidDnsHostname, parsePort } from '../utils/privateNetwork.js';
 import { EXPRESS_WORKER_CLIENT_ID } from '../utils/reconciliationConstants.js';
 
 export { EXPRESS_WORKER_CLIENT_ID };
@@ -55,7 +56,7 @@ export function readReconciliationWorkerPublicKeyRing(rawJson) {
         /-----BEGIN (?:RSA |ENCRYPTED )?PRIVATE KEY-----/.test(trimmedPem) ||
         beginMarkers.length !== 1 || beginMarkers[0] !== '-----BEGIN PUBLIC KEY-----' ||
         endMarkers.length !== 1 || endMarkers[0] !== '-----END PUBLIC KEY-----' ||
-        !/^-----BEGIN PUBLIC KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END PUBLIC KEY-----$/.test(trimmedPem)
+        !/^-----BEGIN PUBLIC KEY-----\\r?\\n[A-Za-z0-9+/=\\r\\n]+-----END PUBLIC KEY-----$/.test(trimmedPem)
       ) {
         throw new Error();
       }
@@ -87,15 +88,23 @@ function assertKeyMatchesCertificate(keyPem, certPem) {
 
 export function loadReconciliationWorkerConfig(raw = process.env) {
   const bindHost = required(raw, 'RECONCILIATION_WORKER_BIND_HOST');
-  if (!isPrivateOrLoopbackAddress(bindHost)) {
-    throw new Error('Reconciliation worker must bind to a loopback or private IP address');
+  const tlsServerName = required(raw, 'RECONCILIATION_WORKER_TLS_SERVER_NAME');
+  const isIp = net.isIP(tlsServerName) !== 0;
+  if (isIp ? !isPrivateOrLoopbackAddress(tlsServerName) : !isValidDnsHostname(tlsServerName)) {
+    throw new Error('Reconciliation worker TLS server name must be a valid private IP or DNS hostname');
+  }
+  if (bindHost !== '0.0.0.0' && !isPrivateOrLoopbackAddress(bindHost)) {
+    throw new Error('Reconciliation worker must bind to 0.0.0.0 or a loopback/private IP address');
   }
   const tlsKey = readFile(required(raw, 'RECONCILIATION_WORKER_TLS_KEY_FILE'));
   const tlsCert = readFile(required(raw, 'RECONCILIATION_WORKER_TLS_CERT_FILE'));
   const clientCa = readFile(required(raw, 'RECONCILIATION_WORKER_CLIENT_CA_FILE'));
   const certificate = assertKeyMatchesCertificate(tlsKey, tlsCert);
-  if (!certificate.checkIP(bindHost)) {
-    throw new Error('Reconciliation worker certificate must match its configured private listener address');
+  const certificateMatches = isIp
+    ? certificate.checkIP(tlsServerName)
+    : certificate.checkHost(tlsServerName);
+  if (!certificateMatches) {
+    throw new Error('Reconciliation worker certificate must match RECONCILIATION_WORKER_TLS_SERVER_NAME');
   }
 
   const rawTolerance = raw.JWT_CLOCK_TOLERANCE_SECONDS === undefined || raw.JWT_CLOCK_TOLERANCE_SECONDS === ''
@@ -106,6 +115,7 @@ export function loadReconciliationWorkerConfig(raw = process.env) {
   }
   const workerConfig = Object.freeze({
     bindHost,
+    tlsServerName,
     port: parsePort(raw.RECONCILIATION_WORKER_PORT, 5443),
     tlsKey,
     tlsCert,
