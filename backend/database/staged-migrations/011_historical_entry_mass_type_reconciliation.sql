@@ -2368,6 +2368,17 @@ REVOKE ALL PRIVILEGES ON SEQUENCE public.historical_reconciliation_reviewer_even
   FROM PUBLIC, mass_register_reconciliation_worker;
 REVOKE ALL PRIVILEGES ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
   FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
+-- The migration actor must finish creating foreign keys that reference the
+-- protected identity tables. Grant REFERENCES only for this transaction, then
+-- revoke it before commit; the API and worker never receive this privilege.
+SET LOCAL ROLE mass_register_reconciliation_owner;
+DO $refs$
+BEGIN
+  EXECUTE pg_catalog.format(
+    'GRANT REFERENCES ON public.users, public.parishes, public.entries, public.mass_types, public.refresh_tokens, public.invitations TO %I',
+    SESSION_USER
+  );
+END $refs$;
 RESET ROLE;
 
 GRANT USAGE ON SCHEMA public TO mass_register_api;
@@ -4456,6 +4467,16 @@ BEGIN
     END LOOP;
   END LOOP;
 END $$;
+
+-- Revoke the migration-only REFERENCES grant after all foreign-key DDL and
+-- validation have completed. It is never committed as an application privilege.
+DO $refs_cleanup$
+BEGIN
+  EXECUTE pg_catalog.format(
+    'REVOKE REFERENCES ON public.users, public.parishes, public.entries, public.mass_types, public.refresh_tokens, public.invitations FROM %I',
+    SESSION_USER
+  );
+END $refs_cleanup$;
 
 RESET ROLE;
 
