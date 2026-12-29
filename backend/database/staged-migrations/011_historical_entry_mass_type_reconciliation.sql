@@ -2293,7 +2293,7 @@ GRANT SELECT (id, parish_id, intended_role, created_by_user_id, expires_at, used
 GRANT SELECT (id, user_id, token_hash, expires_at, revoked_at, replaced_by_hash, user_agent),
   INSERT (id, user_id, token_hash, expires_at, user_agent),
   UPDATE (revoked_at, replaced_by_hash) ON public.refresh_tokens TO mass_register_reconciliation_owner;
-GRANT SELECT (id, parish_id, mass_type_id, type, year, month, date, created_at),
+GRANT SELECT (id, user_id, parish_id, mass_type_id, type, year, month, date, created_at),
   UPDATE (mass_type_id) ON public.entries TO mass_register_reconciliation_owner;
 GRANT SELECT (id, parish_id, name, is_default), INSERT (parish_id, name, is_default)
   ON public.mass_types TO mass_register_reconciliation_owner;
