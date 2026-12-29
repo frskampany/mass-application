@@ -7,7 +7,7 @@ SET LOCAL search_path TO pg_catalog, public;
 GRANT mass_register_reconciliation_owner TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
 SET LOCAL ROLE mass_register_reconciliation_owner;
 
-DO $ BEGIN
+DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.staged_migration_completions WHERE migration_key = '011_historical_entry_mass_type_reconciliation') THEN
     RAISE EXCEPTION 'Migration 012 requires successful completion of migration 011';
   END IF;
@@ -15,7 +15,7 @@ DO $ BEGIN
      OR NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_api' AND NOT rolcanlogin) THEN
     RAISE EXCEPTION 'Migration 012 requires protected owner and API roles';
   END IF;
-END $;
+END $$;
 
 CREATE TABLE public.password_reset_tokens (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
