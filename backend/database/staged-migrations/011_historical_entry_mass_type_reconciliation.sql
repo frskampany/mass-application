@@ -2688,6 +2688,8 @@ BEGIN
   FOR role_row IN SELECT r.oid, r.rolname FROM pg_catalog.pg_roles r
                   WHERE r.rolcanlogin AND NOT r.rolsuper
                     AND r.oid <> CURRENT_USER::pg_catalog.regrole
+                    AND NOT (EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+                      AND pg_catalog.pg_has_role(r.oid,'neon_superuser','USAGE'))
   LOOP
     IF EXISTS (
       SELECT 1 FROM (VALUES
@@ -4479,8 +4481,10 @@ DO $$
 DECLARE role_row RECORD;
 BEGIN
   FOR role_row IN
-    SELECT oid, rolname FROM pg_catalog.pg_roles
-    WHERE rolcanlogin AND NOT rolsuper
+    SELECT oid, rolname FROM pg_catalog.pg_roles r
+    WHERE r.rolcanlogin AND NOT r.rolsuper
+      AND NOT (EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+        AND pg_catalog.pg_has_role(r.oid,'neon_superuser','USAGE'))
   LOOP
     IF EXISTS (
       SELECT 1 FROM (VALUES
