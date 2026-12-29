@@ -499,7 +499,6 @@ before(async () => {
   // CI rehearses migration 011 before the suite. Seed only these disposable
   // test identities through the migration's explicit fixture-only bypass;
   // restore every trigger before exercising the real API write path.
-  const pool = getPool();
   await pool.query('ALTER TABLE public.parishes DISABLE TRIGGER trg_parishes_identity_boundary');
   await pool.query('ALTER TABLE public.users DISABLE TRIGGER trg_users_identity_boundary');
   await pool.query('ALTER TABLE public.refresh_tokens DISABLE TRIGGER trg_refresh_tokens_identity_boundary');
