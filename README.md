@@ -88,6 +88,8 @@ npm test
 
 These commands are verification instructions, not evidence that a particular commit has passed them. Record the exact commit and tool versions with any release sign-off.
 
+A manually triggered GitHub Actions workflow is available at **Actions → Manual production-readiness verification → Run workflow**. It runs the backend mock-only test suite and Flutter analysis/tests; it does not connect to a production database, apply migrations, or deploy services.
+
 ## Production release checklist
 
 - [ ] Review and approve the exact commit/PR.
