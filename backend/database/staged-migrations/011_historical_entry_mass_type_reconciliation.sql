@@ -2502,6 +2502,10 @@ BEGIN
       'public.historical_reconciliation_export_audit_events'::pg_catalog.regclass,
       'public.historical_reconciliation_reviewer_event_order_seq'::pg_catalog.regclass
     ) AND acl.grantee <> owner_role_oid
+      AND NOT (
+        acl.grantee = pg_catalog.to_regrole(SESSION_USER)::OID
+        AND acl.privilege_type = 'REFERENCES' AND NOT acl.is_grantable
+      )
   ) OR EXISTS (
     SELECT 1 FROM pg_catalog.pg_attribute a
     CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
