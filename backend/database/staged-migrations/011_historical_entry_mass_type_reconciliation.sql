@@ -2410,11 +2410,16 @@ REVOKE ALL ON FUNCTION public.historical_entry_type_snapshot_hash(TEXT),
   public.get_historical_reconciliation_mass_type_catalogue_page(UUID, UUID, UUID, INTEGER),
   public.record_historical_reconciliation_export_audit_event(UUID, UUID, UUID, BYTEA, TEXT, TEXT)
   FROM mass_register_reconciliation_worker;
+-- Grant reads on legacy application tables as their existing owner/migrator;
+-- the protected NOLOGIN owner has no grant option on these unrelated tables.
+RESET ROLE;
 GRANT SELECT (id, role, parish_id) ON public.users TO mass_register_reconciliation_worker;
 GRANT SELECT (id, status) ON public.parishes TO mass_register_reconciliation_worker;
 GRANT SELECT (id, user_id, expires_at, revoked_at) ON public.refresh_tokens
   TO mass_register_reconciliation_worker;
 GRANT USAGE ON SCHEMA public TO mass_register_reconciliation_worker;
+-- The reconciliation inventory functions are owned by the protected owner.
+SET LOCAL ROLE mass_register_reconciliation_owner;
 GRANT EXECUTE ON FUNCTION public.get_historical_entry_inventory_page(UUID, UUID, UUID, INTEGER)
   TO mass_register_reconciliation_worker;
 GRANT EXECUTE ON FUNCTION public.get_historical_reconciliation_mass_type_catalogue_page(UUID, UUID, UUID, INTEGER)
