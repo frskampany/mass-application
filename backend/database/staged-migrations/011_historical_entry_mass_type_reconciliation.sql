@@ -2208,6 +2208,12 @@ ALTER TABLE public.historical_reconciliation_export_audit_events OWNER TO mass_r
 ALTER TABLE public.identity_mutation_proofs OWNER TO mass_register_reconciliation_owner;
 ALTER SEQUENCE public.identity_mutation_proofs_proof_id_seq OWNER TO mass_register_reconciliation_owner;
 
+-- The Mass Type name-history trigger runs on API inserts/renames. Keep its
+-- table write behind the protected owner instead of granting history-table DML
+-- to the API login.
+ALTER FUNCTION public.retain_mass_type_name_history() SECURITY DEFINER;
+ALTER FUNCTION public.retain_mass_type_name_history() SET search_path = pg_catalog, public;
+ALTER FUNCTION public.retain_mass_type_name_history() OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.historical_entry_type_snapshot_hash(TEXT) OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.reject_historical_reconciliation_mutation() OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.validate_historical_reconciliation_authority() OWNER TO mass_register_reconciliation_owner;
@@ -2298,7 +2304,8 @@ GRANT SELECT (id, user_id, parish_id, mass_type_id, type, year, month, date, cre
 GRANT SELECT (id, parish_id, name, is_default), INSERT (parish_id, name, is_default)
   ON public.mass_types TO mass_register_reconciliation_owner;
 GRANT UPDATE (name) ON public.mass_types TO mass_register_reconciliation_owner;
-GRANT SELECT (mass_type_id, parish_id, name) ON public.mass_type_name_history TO mass_register_reconciliation_owner;
+GRANT SELECT (mass_type_id, parish_id, name), INSERT (mass_type_id, parish_id, name)
+  ON public.mass_type_name_history TO mass_register_reconciliation_owner;
 GRANT INSERT (user_id, action, details) ON public.audit_logs TO mass_register_reconciliation_owner;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.identity_mutation_proofs TO mass_register_reconciliation_owner;
 GRANT USAGE, SELECT ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
@@ -4083,7 +4090,8 @@ REVOKE ALL ON TABLE public.historical_reconciliation_operation_ledger,
   public.mass_register_api_write_permits,public.historical_reconciliation_transition_permits,
   public.historical_reconciliation_transition_evidence,public.historical_reconciliation_rollback_evidence
   FROM PUBLIC,mass_register_api,mass_register_reconciliation_worker;
-REVOKE ALL ON FUNCTION public.reject_historical_reconciliation_append_only(),
+REVOKE ALL ON FUNCTION public.retain_mass_type_name_history(),
+  public.reject_historical_reconciliation_append_only(),
   public.consume_mass_register_api_write_permit(),
   public.assert_mass_register_api_write_permit_consumed(),
   public.protected_authorize_entry_write(UUID,UUID,UUID,UUID,TEXT,BOOLEAN),
@@ -4123,9 +4131,18 @@ GRANT EXECUTE ON FUNCTION public.protected_authorize_entry_write(UUID,UUID,UUID,
 GRANT EXECUTE ON FUNCTION public.protected_lock_entry_actor(UUID,UUID,UUID) TO mass_register_api;
 GRANT EXECUTE ON FUNCTION public.digest(BYTEA,TEXT) TO mass_register_reconciliation_owner;
 
-DO $$
+DO $
 DECLARE v_worker OID; v_owner OID; v_api OID; r RECORD; v_login RECORD;
 BEGIN
+  SELECT oid INTO v_owner FROM pg_catalog.pg_roles WHERE rolname='mass_register_reconciliation_owner';
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    WHERE p.oid='public.retain_mass_type_name_history()'::pg_catalog.regprocedure
+      AND p.proowner=v_owner AND p.prosecdef
+      AND p.proconfig @> ARRAY['search_path=pg_catalog, public']
+  ) THEN
+    RAISE EXCEPTION 'Mass Type history trigger must run as the protected owner with a fixed search_path';
+  END IF;
   SELECT oid INTO v_worker FROM pg_catalog.pg_roles WHERE rolname='mass_register_reconciliation_worker';
   SELECT oid INTO v_owner FROM pg_catalog.pg_roles WHERE rolname='mass_register_reconciliation_owner';
   SELECT oid INTO v_api FROM pg_catalog.pg_roles WHERE rolname='mass_register_api';
