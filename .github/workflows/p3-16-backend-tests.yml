@@ -72,6 +72,9 @@ jobs:
           set -euo pipefail
           psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
           DO $ci$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'neon_superuser') THEN
+              CREATE ROLE neon_superuser NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            END IF;
             IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_reconciliation_owner') THEN
               CREATE ROLE mass_register_reconciliation_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
             END IF;
@@ -86,6 +89,8 @@ jobs:
             END IF;
           END $ci$;
           GRANT mass_register_api TO mass_register_ci_api_login WITH INHERIT TRUE, SET TRUE;
+          -- Model the Neon provider role used by the migration's privilege gate.
+          GRANT neon_superuser TO mass_register_test_user WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;
           -- Simulate Neon-managed creator memberships: ADMIN only, no INHERIT or SET.
           GRANT mass_register_reconciliation_owner TO mass_register_test_user WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
           GRANT mass_register_api TO mass_register_test_user WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
