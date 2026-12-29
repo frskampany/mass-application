@@ -143,8 +143,11 @@ BEGIN
   FROM pg_catalog.pg_roles r WHERE r.rolname = CURRENT_USER;
   SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
     INTO neon_managed;
-  current_role_is_neon_admin := neon_managed
-    AND pg_catalog.pg_has_role(CURRENT_USER, 'neon_superuser', 'USAGE');
+  current_role_is_neon_admin := FALSE;
+  IF neon_managed THEN
+    current_role_is_neon_admin :=
+      pg_catalog.pg_has_role(CURRENT_USER, 'neon_superuser', 'USAGE');
+  END IF;
 
   IF owner_role_oid IS NULL OR worker_role_oid IS NULL OR api_role_oid IS NULL
      OR owner_role_oid = worker_role_oid OR owner_role_oid = api_role_oid
