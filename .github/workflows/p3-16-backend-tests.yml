@@ -126,7 +126,7 @@ jobs:
         run: |
           set -euo pipefail
           psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file database/staged-migrations/011_historical_entry_mass_type_reconciliation.sql
-          if grep -nE '^[[:space:]]*DO \\$[[:space:]]*$|^[[:space:]]*END \\$;[[:space:]]*$|^[[:space:]]*\\$;[[:space:]]*      - name: Grant API role to isolated CI login after protected ownership setup
+      - name: Grant API role to isolated CI login after protected ownership setup
         working-directory: backend
         run: |
           set -euo pipefail
