@@ -9,6 +9,23 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mass_register_test_user
+          POSTGRES_PASSWORD: ci-only-test-password
+          POSTGRES_DB: mass_register_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mass_register_test_user -d mass_register_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      TEST_DATABASE_URL: postgresql://mass_register_test_user:ci-only-test-password@127.0.0.1:5432/mass_register_test
+      APPROVED_TEST_DB_URL: postgresql://mass_register_test_user:ci-only-test-password@127.0.0.1:5432/mass_register_test
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -21,6 +38,9 @@ jobs:
       - name: Install dependencies
         working-directory: backend
         run: npm ci
+      - name: Prepare isolated test database
+        working-directory: backend
+        run: npm run db:migrate:test
       - name: Run backend tests
         working-directory: backend
         run: npm test
