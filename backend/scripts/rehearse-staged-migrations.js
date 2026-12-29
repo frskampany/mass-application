@@ -79,13 +79,11 @@ async function main() {
       [adminEntryId, adminId, userEntryId, originalType, userId]
     );
 
-    for (const file of MIGRATIONS) {
-      if (!/^0(?:0[5-9]|10)_.*\.sql$/.test(file)) {
-        throw new Error('Unexpected staged migration path');
-      }
-      const sql = await fs.readFile(path.join(STAGED_DIRECTORY, file), 'utf8');
-      await pool.query(sql);
+    const firstMigration = MIGRATIONS[0];
+    if (!/^005_.*\.sql$/.test(firstMigration)) {
+      throw new Error('Unexpected first staged migration path');
     }
+    await pool.query(await fs.readFile(path.join(STAGED_DIRECTORY, firstMigration), 'utf8'));
 
     await pool.query(
       `INSERT INTO public.parishes (id, name, status)
