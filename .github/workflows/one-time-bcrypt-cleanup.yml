@@ -40,7 +40,11 @@ jobs:
         run: npm ci
       - name: Run backend tests
         working-directory: backend
-        run: npm test
+        run: >-
+          node --test tests/env.test.js tests/jwtAsymmetric.test.js
+          tests/authSessionBinding.test.js tests/auth.test.js tests/entries.test.js
+          tests/health.test.js tests/reconciliationWorkerAuth.test.js
+          tests/reconciliationWorkerTransport.test.js
       - name: Report dependency audit
         working-directory: backend
         continue-on-error: true
