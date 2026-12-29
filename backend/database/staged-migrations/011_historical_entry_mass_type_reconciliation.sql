@@ -4319,7 +4319,14 @@ BEGIN
          OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRIGGER')
          OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'SELECT') OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'INSERT')
          OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'UPDATE') OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'REFERENCES') THEN
-        RAISE EXCEPTION 'LOGIN role % has direct reconciliation-table access',v_login.rolname;
+        RAISE EXCEPTION 'LOGIN role % has direct reconciliation-table access to % (select %, insert %, update %, delete %, references %, trigger %)',
+          v_login.rolname, r.rel::pg_catalog.regclass,
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'SELECT'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'INSERT'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'UPDATE'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'DELETE'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'REFERENCES'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRIGGER');
       END IF;
     END LOOP;
   END LOOP;
