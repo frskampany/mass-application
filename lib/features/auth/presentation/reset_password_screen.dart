@@ -19,6 +19,7 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
   bool _loading = false;
+  final String _resetToken = Uri.base.queryParameters['token'] ?? '';
   bool _obscure = true;
 
   @override
@@ -29,10 +30,14 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   }
 
   Future<void> _save() async {
+    if (_resetToken.isEmpty) {
+      AppToast.show(context, 'This reset link is invalid. Request a new link.', type: ToastType.error);
+      return;
+    }
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() => _loading = true);
     try {
-      await ref.read(authRepositoryProvider).updatePassword(_password.text);
+      await ref.read(authRepositoryProvider).updatePassword(_resetToken, _password.text);
       await ref.read(authNotifierProvider.notifier).signOut();
       if (!mounted) return;
       AppToast.show(
