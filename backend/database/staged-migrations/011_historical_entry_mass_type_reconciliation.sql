@@ -211,7 +211,7 @@ BEGIN
     );
   END IF;
 END;
-$;
+$$;
 
 -- Serialize with staged migrations 008/009 and participating entry writers.
 SELECT pg_catalog.pg_advisory_xact_lock(741205, 92008);
@@ -4439,7 +4439,7 @@ RESET ROLE;
 
 -- Remove only the temporary self-grant; the provider-managed creator edge is
 -- owned by Neon and remains untouched.
-DO $
+DO $$
 DECLARE v_neon_managed BOOLEAN;
 BEGIN
   SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
@@ -4451,7 +4451,7 @@ BEGIN
     );
   END IF;
 END;
-$;
+$$;
 
 INSERT INTO public.staged_migration_completions (migration_key, completed_at)
 VALUES ('011_historical_entry_mass_type_reconciliation', pg_catalog.now())
