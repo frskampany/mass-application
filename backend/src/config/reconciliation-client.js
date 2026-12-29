@@ -45,7 +45,7 @@ export function loadReconciliationClientConfig(raw = process.env) {
     const certKey = x509.publicKey.export({ type: 'spki', format: 'der' });
     const privatePublicKey = createPublicKey(privateKey).export({ type: 'spki', format: 'der' });
     if (!certKey.equals(privatePublicKey)) throw new Error();
-    if (!x509.subjectAltName?.split(/,\\s*/).includes(`URI:${EXPRESS_WORKER_CLIENT_ID}`)) throw new Error();
+    if (!x509.subjectAltName?.split(/,\s*/).includes(`URI:${EXPRESS_WORKER_CLIENT_ID}`)) throw new Error();
   } catch {
     throw new Error('Reconciliation worker client certificate identity is invalid');
   }
