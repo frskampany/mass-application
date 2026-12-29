@@ -772,10 +772,9 @@ describe('Mass Type Concurrency Tests (safe)', () => {
 
       massHooks.releaseUpdate();
       const deleteRes = await deletePromise.clientPromise;
-      // The row is now deleted; the select returns no row and the hook then
-      // pauses briefly before service validation returns MASS_TYPE_NOT_FOUND.
-      await withTimeout(entryHooks.enteredShare, HOOK_TIMEOUT_MS, 'entry FOR SHARE hook after delete');
-      entryHooks.releaseShare();
+      // The exclusive migration gate is released only after the delete commits.
+      // The entry then observes the missing catalogue row and returns not-found;
+      // there is no FOR SHARE row lock (or post-lock hook) to wait for.
       const entryRes = await entryPromise.clientPromise;
 
       assert.strictEqual(deleteRes.statusCode, 200, 'Delete should succeed');
