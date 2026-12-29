@@ -14,11 +14,11 @@ function transportError(status, message, code, requestId) {
 }
 
 function validBearer(value) {
-  return typeof value === 'string' && /^Bearer [A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$/.test(value);
+  return typeof value === 'string' && /^Bearer [A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value);
 }
 
 export function checkWorkerServerIdentity(host, certificate) {
-  if (net.isIP(host) === 0 && !/(?:^|,\\s*)DNS:[^,]+/.test(certificate?.subjectaltname ?? '')) {
+  if (net.isIP(host) === 0 && !/(?:^|,\s*)DNS:[^,]+/.test(certificate?.subjectaltname ?? '')) {
     return new Error('Worker certificate must contain a DNS Subject Alternative Name');
   }
   return tls.checkServerIdentity(host, certificate);
