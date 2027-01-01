@@ -244,7 +244,7 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'We sent instructions to $_sentEmail. Check your inbox and spam folders.',
+                    'No email was sent to $_sentEmail. Password reset is intentionally disabled in this demo.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontFamily: AppTypography.fontUI,
