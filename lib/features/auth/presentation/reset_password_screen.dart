@@ -17,7 +17,6 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
-  bool _loading = false;
   bool _obscure = true;
 
   @override
