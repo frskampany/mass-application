@@ -1,7 +1,8 @@
 import { createPrivateKey, createPublicKey, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
-import { isPrivateOrLoopbackAddress, parsePort } from '../utils/privateNetwork.js';
+import net from 'node:net';
+import { createPrivateDnsLookup, isPrivateOrLoopbackAddress, isValidDnsHostname, parsePort } from '../utils/privateNetwork.js';
 import { EXPRESS_WORKER_CLIENT_ID } from '../utils/reconciliationConstants.js';
 
 function required(raw, name) {
@@ -31,8 +32,9 @@ function parseByteLimit(value, fallback, name) {
 
 export function loadReconciliationClientConfig(raw = process.env) {
   const host = required(raw, 'RECONCILIATION_WORKER_HOST');
-  if (!isPrivateOrLoopbackAddress(host)) {
-    throw new Error('Reconciliation worker client must target a loopback or private IP address');
+  const isIp = net.isIP(host) !== 0;
+  if (isIp ? !isPrivateOrLoopbackAddress(host) : !isValidDnsHostname(host)) {
+    throw new Error('Reconciliation worker client must target a valid private IP or DNS hostname');
   }
   const cert = readFile(required(raw, 'RECONCILIATION_WORKER_CLIENT_CERT_FILE'));
   const key = readFile(required(raw, 'RECONCILIATION_WORKER_CLIENT_KEY_FILE'));
@@ -53,6 +55,7 @@ export function loadReconciliationClientConfig(raw = process.env) {
     cert,
     key,
     ca,
+    lookup: isIp ? undefined : createPrivateDnsLookup(host),
     timeoutMs: 8_000,
     requestLimitBytes: parseByteLimit(raw.RECONCILIATION_WORKER_REQUEST_LIMIT_BYTES, 64 * 1024, 'Worker request limit'),
     responseLimitBytes: parseByteLimit(raw.RECONCILIATION_WORKER_RESPONSE_LIMIT_BYTES, 64 * 1024, 'Worker response limit'),

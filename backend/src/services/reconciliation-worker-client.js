@@ -1,5 +1,6 @@
 import https from 'node:https';
 import tls from 'node:tls';
+import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { ApiError } from '../utils/apiError.js';
 
@@ -17,6 +18,9 @@ function validBearer(value) {
 }
 
 export function checkWorkerServerIdentity(host, certificate) {
+  if (net.isIP(host) === 0 && !/(?:^|,\s*)DNS:[^,]+/.test(certificate?.subjectaltname ?? '')) {
+    return new Error('Worker certificate must contain a DNS Subject Alternative Name');
+  }
   return tls.checkServerIdentity(host, certificate);
 }
 
@@ -69,6 +73,8 @@ function sendWorkerRequest(config, bearerHeader, method, path, requestBody = nul
         ca: config.ca,
         rejectUnauthorized: true,
         minVersion: 'TLSv1.2',
+        servername: net.isIP(config.host) ? undefined : config.host,
+        lookup: config.lookup,
         checkServerIdentity: checkWorkerServerIdentity,
         headers,
       }, (response) => {

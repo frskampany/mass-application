@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { after, afterEach, before, beforeEach, describe, it } from 'node:test';
 
 // The service modules create their mutable test hooks when they are imported.
 process.env.NODE_ENV = 'test';
 
-const [{ createApp }, { signLegacyTestAccessToken }, { testHooks: entryHooks }, { testHooks: massHooks }, database] =
+const [{ createApp }, { createTestJwtConfig, signTestAccessToken }, { testHooks: entryHooks }, { testHooks: massHooks }, database] =
   await Promise.all([
     import('../src/app.js'),
     import('./helpers/testJwtConfig.js'),
@@ -15,7 +16,9 @@ const [{ createApp }, { signLegacyTestAccessToken }, { testHooks: entryHooks }, 
   ]);
 
 const { initPool, getPool, closePool } = database;
-const TEST_JWT_SECRET = 'test-jwt-secret-that-is-at-least-32-characters-long';
+const TEST_JWT_CONFIG = createTestJwtConfig({ jwtLegacyHs256Enabled: false });
+const TEST_ADMIN_SESSION_ID = randomUUID();
+const TEST_USER_SESSION_ID = randomUUID();
 const HOOK_TIMEOUT_MS = 5_000;
 const HTTP_TIMEOUT_MS = 15_000;
 const REQUEST_SETTLE_TIMEOUT_MS = HTTP_TIMEOUT_MS + 2_000;
@@ -31,6 +34,7 @@ let app;
 let server;
 let baseUrl;
 let serverClosePromise;
+let fixturePool;
 let requestSequence = 0;
 let hookResetSafe = true;
 const TEST_USER_ID = randomUUID();
@@ -76,7 +80,7 @@ function initTestPool() {
   if (
     parsedUrl.href !== testUrl ||
     !['postgres:', 'postgresql:'].includes(parsedUrl.protocol) ||
-    parsedUrl.username !== 'mass_register_test_user' ||
+    parsedUrl.username !== (process.env.TEST_DATABASE_USER ?? 'mass_register_test_user') ||
     parsedUrl.password === '' ||
     hostname !== '127.0.0.1' ||
     parsedUrl.port !== '5432' ||
@@ -95,6 +99,27 @@ function initTestPool() {
     process.exit(1);
   }
   return pool;
+}
+
+/** Privileged connection is restricted to exact fixture seed/cleanup on CI PostgreSQL. */
+function initFixturePool() {
+  const fixtureUrl = process.env.TEST_FIXTURE_DATABASE_URL;
+  const approved = process.env.APPROVED_TEST_FIXTURE_DATABASE_URL;
+  if (!fixtureUrl || fixtureUrl !== approved) {
+    throw new Error('An approved disposable fixture database URL is required');
+  }
+  const parsed = new URL(fixtureUrl);
+  if (
+    parsed.protocol !== 'postgresql:' ||
+    parsed.username !== 'mass_register_test_user' ||
+    parsed.hostname !== '127.0.0.1' ||
+    parsed.port !== '5432' ||
+    parsed.pathname !== '/mass_register_test' ||
+    parsed.search || parsed.hash
+  ) {
+    throw new Error('Fixture database must be the approved local disposable PostgreSQL database');
+  }
+  return new pg.Pool({ connectionString: fixtureUrl });
 }
 
 function request(method, path, token, body) {
@@ -204,11 +229,11 @@ function createEntry(token, payload, createdIds, pendingRequests) {
 }
 
 function adminToken() {
-  return signLegacyTestAccessToken({ id: TEST_ADMIN_ID, role: 'admin' }, TEST_JWT_SECRET);
+  return signTestAccessToken({ id: TEST_ADMIN_ID, role: 'admin' }, TEST_JWT_CONFIG, TEST_ADMIN_SESSION_ID);
 }
 
 function userToken() {
-  return signLegacyTestAccessToken({ id: TEST_USER_ID, role: 'user' }, TEST_JWT_SECRET);
+  return signTestAccessToken({ id: TEST_USER_ID, role: 'user' }, TEST_JWT_CONFIG, TEST_USER_SESSION_ID);
 }
 
 function delay(ms) {
@@ -468,23 +493,45 @@ async function cleanupCreated(token, createdIds, pendingRequests) {
 
 before(async () => {
   initTestPool();
+  fixturePool = initFixturePool();
+  const pool = fixturePool;
+
+  // CI rehearses migration 011 before the suite. Seed only these disposable
+  // test identities through the migration's explicit fixture-only bypass;
+  // restore every trigger before exercising the real API write path.
+  await pool.query('ALTER TABLE public.parishes DISABLE TRIGGER trg_parishes_identity_boundary');
+  await pool.query('ALTER TABLE public.users DISABLE TRIGGER trg_users_identity_boundary');
+  await pool.query('ALTER TABLE public.refresh_tokens DISABLE TRIGGER trg_refresh_tokens_identity_boundary');
+  try {
   testParishProvisioned = true;
-  await getPool().query(
+  await pool.query(
     `INSERT INTO parishes (id, name, status) VALUES ($1, $2, 'active')`,
     [TEST_PARISH_ID, `Concurrency Test Parish ${TEST_PARISH_ID}`]
   );
   testAdminProvisioned = true;
-  await getPool().query(
+  await pool.query(
     `INSERT INTO users (id, name, email, password_hash, role, parish_id)
      VALUES ($1, $2, $3, $4, 'admin', $5)`,
     [TEST_ADMIN_ID, 'Concurrency Test Admin', TEST_ADMIN_EMAIL, 'test-only-no-login', TEST_PARISH_ID]
   );
   testUserProvisioned = true;
-  await getPool().query(
+  await pool.query(
     `INSERT INTO users (id, name, email, password_hash, role, parish_id)
      VALUES ($1, $2, $3, $4, 'user', $5)`,
     [TEST_USER_ID, 'Concurrency Test User', TEST_USER_EMAIL, 'test-only-no-login', TEST_PARISH_ID]
   );
+  await pool.query(
+    `INSERT INTO refresh_tokens (id, user_id, token_hash, expires_at)
+     VALUES
+       ($1, $2, pg_catalog.repeat('a', 64), pg_catalog.now() + INTERVAL '1 hour'),
+       ($3, $4, pg_catalog.repeat('b', 64), pg_catalog.now() + INTERVAL '1 hour')`,
+    [TEST_ADMIN_SESSION_ID, TEST_ADMIN_ID, TEST_USER_SESSION_ID, TEST_USER_ID]
+  );
+  } finally {
+    await pool.query('ALTER TABLE public.refresh_tokens ENABLE TRIGGER trg_refresh_tokens_identity_boundary');
+    await pool.query('ALTER TABLE public.users ENABLE TRIGGER trg_users_identity_boundary');
+    await pool.query('ALTER TABLE public.parishes ENABLE TRIGGER trg_parishes_identity_boundary');
+  }
 });
 
 beforeEach(async () => {
@@ -501,9 +548,7 @@ beforeEach(async () => {
   entryHooks.reset();
   massHooks.reset();
   app = createApp({
-    jwtSecret: TEST_JWT_SECRET,
-    jwtLegacyHs256Enabled: true,
-    jwtLegacyHs256RetirementAt: Date.parse('2099-01-01T00:00:00.000Z'),
+    ...TEST_JWT_CONFIG,
     nodeEnv: 'test',
     frontendUrls: [],
   }, { db: getPool() });
@@ -572,21 +617,39 @@ after(async () => {
       );
     } else {
       try {
-        const pool = getPool();
+        const pool = fixturePool;
         const createdIds = { entryIds: [], massTypeIds: [] };
         reconcileCreatedIds([...serverRequestOperations.values()], createdIds);
-        if (createdIds.entryIds.length) {
-          await pool.query('DELETE FROM entries WHERE id = ANY($1::uuid[])', [createdIds.entryIds]);
+        // Exact-ID cleanup is limited to this approved disposable local database.
+        // Disable only the application guard triggers while removing test fixtures.
+        const disabledTriggers = [
+          ['public.entries', 'trg_a_entries_api_write_guard'],
+          ['public.mass_types', 'trg_mass_types_api_write_guard'],
+          ['public.refresh_tokens', 'trg_refresh_tokens_identity_boundary'],
+          ['public.users', 'trg_users_identity_boundary'],
+          ['public.parishes', 'trg_parishes_identity_boundary'],
+        ];
+        for (const [table, trigger] of disabledTriggers) {
+          await pool.query(`ALTER TABLE ${table} DISABLE TRIGGER ${trigger}`);
         }
-        if (createdIds.massTypeIds.length) {
-          await pool.query('DELETE FROM mass_types WHERE id = ANY($1::uuid[])', [createdIds.massTypeIds]);
+        try {
+          if (createdIds.entryIds.length) {
+            await pool.query('DELETE FROM entries WHERE id = ANY($1::uuid[])', [createdIds.entryIds]);
+          }
+          if (createdIds.massTypeIds.length) {
+            await pool.query('DELETE FROM mass_types WHERE id = ANY($1::uuid[])', [createdIds.massTypeIds]);
+          }
+          if (testUserProvisioned) await pool.query('DELETE FROM users WHERE id = $1', [TEST_USER_ID]);
+          if (testAdminProvisioned) await pool.query('DELETE FROM users WHERE id = $1', [TEST_ADMIN_ID]);
+          if (testParishProvisioned) await pool.query('DELETE FROM parishes WHERE id = $1', [TEST_PARISH_ID]);
+          testUserProvisioned = false;
+          testAdminProvisioned = false;
+          testParishProvisioned = false;
+        } finally {
+          for (const [table, trigger] of disabledTriggers.reverse()) {
+            await pool.query(`ALTER TABLE ${table} ENABLE TRIGGER ${trigger}`);
+          }
         }
-        if (testUserProvisioned) await pool.query('DELETE FROM users WHERE id = $1', [TEST_USER_ID]);
-        if (testAdminProvisioned) await pool.query('DELETE FROM users WHERE id = $1', [TEST_ADMIN_ID]);
-        if (testParishProvisioned) await pool.query('DELETE FROM parishes WHERE id = $1', [TEST_PARISH_ID]);
-        testUserProvisioned = false;
-        testAdminProvisioned = false;
-        testParishProvisioned = false;
       } catch {
         cleanupErrors.push(new Error('Fallback test-user cleanup failed'));
       }
@@ -594,7 +657,10 @@ after(async () => {
   }
 
   const poolCloseOutcome = Promise.resolve()
-    .then(() => closePool())
+    .then(async () => {
+      await closePool();
+      if (fixturePool) await fixturePool.end();
+    })
     .then(
       () => ({ closed: true }),
       (error) => ({ closed: false, error })
@@ -733,10 +799,9 @@ describe('Mass Type Concurrency Tests (safe)', () => {
 
       massHooks.releaseUpdate();
       const deleteRes = await deletePromise.clientPromise;
-      // The row is now deleted; the select returns no row and the hook then
-      // pauses briefly before service validation returns MASS_TYPE_NOT_FOUND.
-      await withTimeout(entryHooks.enteredShare, HOOK_TIMEOUT_MS, 'entry FOR SHARE hook after delete');
-      entryHooks.releaseShare();
+      // The exclusive migration gate is released only after the delete commits.
+      // The entry then observes the missing catalogue row and returns not-found;
+      // there is no FOR SHARE row lock (or post-lock hook) to wait for.
       const entryRes = await entryPromise.clientPromise;
 
       assert.strictEqual(deleteRes.statusCode, 200, 'Delete should succeed');

@@ -81,7 +81,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if (mounted) {
         AppToast.show(
           context,
-          'Account created successfully!',
+          'Account created successfully! Email verification is disabled in this demo.',
           type: ToastType.success,
         );
       }
@@ -158,7 +158,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Use your invitation to join your parish register',
+                          'Use your invitation to join your parish register. Email verification is not required in this demo.',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontFamily: AppTypography.fontUI,

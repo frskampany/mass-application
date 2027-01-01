@@ -2,9 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/widgets/app_toast.dart';
-import '../../domain/auth_exceptions.dart';
-import '../auth_providers.dart';
 import 'shake_widget.dart';
 
 /// Forgot password modal bottom sheet matching the PWA specification.
@@ -29,7 +26,6 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
   final ShakeController _shakeController = ShakeController();
   final RegExp _emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
-  bool _isLoading = false;
   bool _isSuccess = false;
   String? _inlineError;
   String _sentEmail = '';
@@ -51,40 +47,22 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
     _clearInlineError();
     final email = _emailController.text.trim();
 
-    // Empty validation
     if (email.isEmpty) {
       setState(() => _inlineError = 'Please enter your email address.');
       _shakeController.shake();
       return;
     }
-
-    // Regex validation
     if (!_emailRegex.hasMatch(email)) {
       setState(() => _inlineError = 'Please enter a valid email address.');
       _shakeController.shake();
       return;
     }
 
-    setState(() => _isLoading = true);
-
-    try {
-      final repo = ref.read(authRepositoryProvider);
-      await repo.sendPasswordResetEmail(email);
-
-      if (mounted) {
-        setState(() {
-          _isSuccess = true;
-          _sentEmail = email;
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        final errorMsg = e is AuthException ? e.message : 'An error occurred. Please try again.';
-        AppToast.show(context, errorMsg, type: ToastType.error);
-      }
-    }
+    // Demo mode: keep the password-reset UI visible without sending email.
+    setState(() {
+      _isSuccess = true;
+      _sentEmail = email;
+    });
   }
 
   @override
@@ -140,7 +118,7 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
 
           if (!_isSuccess) ...[
             Text(
-              'Enter the email address associated with your account and we will send you a password reset link.',
+              'Password reset email delivery is disabled in this demo. This screen is a placeholder only.',
               style: TextStyle(
                 fontFamily: AppTypography.fontUI,
                 fontSize: 14,
@@ -210,31 +188,15 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+                    onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Cancel'),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: _isLoading ? null : _handleSendResetLink,
-                    child: _isLoading
-                        ? Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colors.onWine,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('Sending...'),
-                            ],
-                          )
-                        : const Text('Send Reset Link'),
+                    onPressed: _handleSendResetLink,
+                    child: const Text('Show demo notice'),
                   ),
                 ),
               ],
@@ -253,7 +215,7 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
                   Icon(Icons.check_circle_rounded, color: colors.celebrated, size: 48),
                   const SizedBox(height: 12),
                   Text(
-                    'Reset link sent!',
+                    'Password reset is a demo placeholder',
                     style: TextStyle(
                       fontFamily: AppTypography.fontBook,
                       fontWeight: FontWeight.w600,
@@ -263,7 +225,7 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'We sent instructions to $_sentEmail. Check your inbox and spam folders.',
+                    'No email was sent to $_sentEmail. Password reset is intentionally disabled in this demo.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontFamily: AppTypography.fontUI,

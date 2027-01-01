@@ -1,0 +1,173 @@
+name: Backend tests
+
+on:
+  push:
+    branches:
+      - "p3-16-render-private-dns-mtls-support"
+      - "p3-17-resend-password-reset"
+      - "p3-18-demo-auth-no-email-duplicate-guard"
+  pull_request:
+    branches:
+      - "p3-15-render-private-service-deploy-gate"
+      - "p3-17-resend-password-reset"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mass_register_test_user
+          POSTGRES_PASSWORD: ci-only-test-password
+          POSTGRES_DB: mass_register_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mass_register_test_user -d mass_register_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      MIGRATION_DATABASE_URL: postgresql://mass_register_test_user:ci-only-test-password@127.0.0.1:5432/mass_register_test
+      APPROVED_MIGRATION_DATABASE_URL: postgresql://mass_register_test_user:ci-only-test-password@127.0.0.1:5432/mass_register_test
+      TEST_DATABASE_URL: postgresql://mass_register_ci_api_login:ci-only-api-password@127.0.0.1:5432/mass_register_test
+      APPROVED_TEST_DB_URL: postgresql://mass_register_ci_api_login:ci-only-api-password@127.0.0.1:5432/mass_register_test
+      TEST_DATABASE_USER: mass_register_ci_api_login
+      TEST_FIXTURE_DATABASE_URL: postgresql://mass_register_test_user:ci-only-test-password@127.0.0.1:5432/mass_register_test
+      APPROVED_TEST_FIXTURE_DATABASE_URL: postgresql://mass_register_test_user:ci-only-test-password@127.0.0.1:5432/mass_register_test
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci
+      - name: Prepare isolated test database
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: ${{ env.MIGRATION_DATABASE_URL }}
+          APPROVED_TEST_DB_URL: ${{ env.APPROVED_MIGRATION_DATABASE_URL }}
+        run: npm run db:migrate:test
+      - name: Rehearse staged tenant migrations on the empty CI database
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          for migration in \
+            database/staged-migrations/005_parish_invitation_foundation.sql \
+            database/staged-migrations/006_finalize_user_parish_mapping.sql \
+            database/staged-migrations/007_parish_mass_type_ownership.sql \
+            database/staged-migrations/008_finalize_entry_mass_type_mapping.sql \
+            database/staged-migrations/009_mass_type_defaults_entry_idempotency.sql \
+            database/staged-migrations/010_backfill_existing_parish_default_mass_types.sql; do
+            echo "Rehearsing $migration"
+            psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file "$migration"
+          done
+      - name: Provision isolated CI-only database roles
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 <<'SQL'
+          DO $ci$ BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'neon_superuser') THEN
+              CREATE ROLE neon_superuser NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_reconciliation_owner') THEN
+              CREATE ROLE mass_register_reconciliation_owner NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_reconciliation_worker') THEN
+              CREATE ROLE mass_register_reconciliation_worker LOGIN NOINHERIT PASSWORD 'ci-only-worker-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_api') THEN
+              CREATE ROLE mass_register_api NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'mass_register_ci_api_login') THEN
+              CREATE ROLE mass_register_ci_api_login LOGIN INHERIT PASSWORD 'ci-only-api-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+            END IF;
+          END $ci$;
+          -- Model the Neon provider role used by the migration's privilege gate.
+          GRANT neon_superuser TO mass_register_test_user WITH ADMIN TRUE, INHERIT TRUE, SET TRUE;
+          -- Simulate Neon-managed creator memberships: ADMIN only, no INHERIT or SET.
+          GRANT mass_register_reconciliation_owner TO mass_register_test_user WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+          GRANT mass_register_api TO mass_register_test_user WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+          GRANT mass_register_reconciliation_worker TO mass_register_test_user WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+          SQL
+      - name: Inspect isolated role memberships before migration
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "
+            SELECT parent.rolname AS granted_role, member.rolname AS member_role,
+                   grantor.rolname AS grantor, m.admin_option, m.inherit_option, m.set_option
+            FROM pg_catalog.pg_auth_members m
+            JOIN pg_catalog.pg_roles parent ON parent.oid = m.roleid
+            JOIN pg_catalog.pg_roles member ON member.oid = m.member
+            JOIN pg_catalog.pg_roles grantor ON grantor.oid = m.grantor
+            WHERE parent.rolname LIKE 'mass_register_%'
+               OR member.rolname LIKE 'mass_register_%'
+            ORDER BY parent.rolname, member.rolname"
+      - name: Validate protected migration dollar-quoted blocks
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          from pathlib import Path
+          path = Path('database/staged-migrations/011_historical_entry_mass_type_reconciliation.sql')
+          bad = [(number, line) for number, line in enumerate(path.read_text().splitlines(), 1)
+                 if line.strip() in {'DO $', 'END $;', '$;'}]
+          if bad:
+              raise SystemExit(f'Malformed dollar-quoted blocks: {bad}')
+          PY
+      - name: Rehearse protected reconciliation migration in isolated CI database
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file database/staged-migrations/011_historical_entry_mass_type_reconciliation.sql
+      - name: Rehearse password reset migration 012 in isolated CI database
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file database/staged-migrations/012_password_reset_tokens.sql
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "SELECT migration_key FROM public.staged_migration_completions WHERE migration_key = '012_password_reset_tokens'"
+      - name: Rehearse case-insensitive account email uniqueness migration 013
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file database/staged-migrations/013_case_insensitive_account_email_uniqueness.sql
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "SELECT migration_key FROM public.staged_migration_completions WHERE migration_key = '013_case_insensitive_account_email_uniqueness'"
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'users_email_lower_unique_idx'"
+      - name: Grant API role to isolated CI login after protected ownership setup
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "GRANT mass_register_api TO mass_register_ci_api_login WITH INHERIT TRUE, SET TRUE"
+      - name: Check backend test syntax
+        working-directory: backend
+        run: node --check tests/concurrency.massTypes.test.js
+      - name: Run backend tests
+        working-directory: backend
+        run: npm test
+
+  flutter:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+      - name: Install Flutter dependencies
+        run: flutter pub get
+      - name: Analyze Flutter app
+        run: flutter analyze --no-fatal-infos
+      - name: Run Flutter tests
+        run: flutter test

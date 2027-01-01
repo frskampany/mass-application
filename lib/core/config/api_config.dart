@@ -52,6 +52,8 @@ class ApiConfig {
   static const String me = '/auth/me';
   static const String refresh = '/auth/refresh';
   static const String logout = '/auth/logout';
+  static const String requestPasswordReset = '/auth/password-reset/request';
+  static const String confirmPasswordReset = '/auth/password-reset/confirm';
 
   // ── Entries endpoints ────────────────────────────────────────────────────────
   static const String entries = '/entries';

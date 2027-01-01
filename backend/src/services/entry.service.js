@@ -219,6 +219,10 @@ export async function createEntry(userId, parishId, data, dbOverride = null, ide
   const client = await beginTransaction(db);
   let releaseError;
   try {
+    if (process.env.NODE_ENV === 'test') {
+      const waiting = await client.query('SELECT pg_backend_pid() AS pid');
+      testHooks._waitingPid = waiting.rows[0].pid;
+    }
     await acquireMigrationWriteGate(client);
     if (idempotencyKey) {
       await client.query(
@@ -238,10 +242,6 @@ export async function createEntry(userId, parishId, data, dbOverride = null, ide
         }
         return replay;
       }
-    }
-    if (process.env.NODE_ENV === 'test') {
-      const waiting = await client.query('SELECT pg_backend_pid() AS pid');
-      testHooks._waitingPid = waiting.rows[0].pid;
     }
     const entryId = randomUUID();
     await authorizeEntryWrite(client, userId, parishId, sessionId, entryId, 'INSERT');

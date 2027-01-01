@@ -119,6 +119,9 @@ DECLARE
   worker_role_oid OID;
   api_role_oid OID;
   current_role_is_super BOOLEAN;
+  current_role_is_neon_admin BOOLEAN;
+  current_role_oid OID;
+  neon_managed BOOLEAN;
 BEGIN
   SELECT oid INTO owner_role_oid
   FROM pg_catalog.pg_roles
@@ -136,32 +139,57 @@ BEGIN
   WHERE rolname = 'mass_register_api'
     AND NOT rolcanlogin AND NOT rolsuper AND NOT rolcreatedb
     AND NOT rolcreaterole AND NOT rolreplication AND NOT rolbypassrls AND NOT rolinherit;
-  SELECT rolsuper INTO current_role_is_super
-  FROM pg_catalog.pg_roles WHERE rolname = CURRENT_USER;
+  SELECT r.oid, r.rolsuper INTO current_role_oid, current_role_is_super
+  FROM pg_catalog.pg_roles r WHERE r.rolname = CURRENT_USER;
+  SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+    INTO neon_managed;
+  current_role_is_neon_admin := FALSE;
+  IF neon_managed THEN
+    current_role_is_neon_admin :=
+      pg_catalog.pg_has_role(CURRENT_USER, 'neon_superuser', 'USAGE');
+  END IF;
 
   IF owner_role_oid IS NULL OR worker_role_oid IS NULL OR api_role_oid IS NULL
      OR owner_role_oid = worker_role_oid OR owner_role_oid = api_role_oid
      OR worker_role_oid = api_role_oid THEN
     RAISE EXCEPTION 'Migration 011 requires the separately provisioned NOLOGIN API/owner roles and restricted worker LOGIN role';
   END IF;
-  IF current_role_is_super IS DISTINCT FROM TRUE THEN
-    RAISE EXCEPTION 'Migration 011 requires a database superuser to establish the protected owner and worker grants';
+  IF current_role_is_super IS DISTINCT FROM TRUE
+     AND current_role_is_neon_admin IS DISTINCT FROM TRUE THEN
+    RAISE EXCEPTION 'Migration 011 requires PostgreSQL superuser or Neon neon_superuser privileges to establish protected ownership and grants';
   END IF;
-  IF pg_catalog.pg_has_role(worker_role_oid, owner_role_oid, 'MEMBER')
-     OR EXISTS (
+
+  -- Neon grants the creating role ADMIN/SET membership in each newly-created
+  -- role (with INHERIT disabled). Permit only that temporary bootstrap edge;
+  -- it is revoked after all protected objects have been transferred.
+  IF EXISTS (
        SELECT 1 FROM pg_catalog.pg_auth_members m
-       WHERE m.member = worker_role_oid OR m.roleid = worker_role_oid
-     ) THEN
-    RAISE EXCEPTION 'The reconciliation worker must have no role memberships or grantees';
+       WHERE (m.member = worker_role_oid OR m.roleid = worker_role_oid)
+         AND NOT (neon_managed AND m.roleid = worker_role_oid
+           AND m.member = current_role_oid AND m.admin_option
+           AND NOT m.inherit_option AND NOT m.set_option)
+     )
+     OR (neon_managed IS FALSE
+         AND pg_catalog.pg_has_role(worker_role_oid, owner_role_oid, 'MEMBER')) THEN
+    RAISE EXCEPTION 'The reconciliation worker must have no role memberships or grantees except the temporary Neon creator membership';
   END IF;
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_auth_members m
-    WHERE m.member = owner_role_oid OR m.roleid = owner_role_oid
+    WHERE (m.member = owner_role_oid OR m.roleid = owner_role_oid)
+      AND NOT (
+        neon_managed AND m.roleid = owner_role_oid AND m.member = current_role_oid
+        AND (
+          (m.admin_option AND NOT m.inherit_option AND NOT m.set_option)
+          OR (NOT m.admin_option AND NOT m.inherit_option AND m.set_option
+              AND m.grantor = current_role_oid)
+        )
+      )
   ) THEN
-    RAISE EXCEPTION 'The reconciliation owner must have no role memberships or grantees';
+    RAISE EXCEPTION 'The reconciliation owner must have no role memberships or grantees except the temporary Neon creator membership';
   END IF;
   IF EXISTS (
-    SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.member = api_role_oid
+    SELECT 1 FROM pg_catalog.pg_auth_members m
+    WHERE m.member = api_role_oid
   ) THEN
     RAISE EXCEPTION 'mass_register_api must not inherit other database roles';
   END IF;
@@ -169,8 +197,18 @@ BEGIN
     RAISE EXCEPTION 'The reconciliation worker must not have CREATE on public';
   END IF;
   IF NOT pg_catalog.has_schema_privilege(CURRENT_USER, 'public', 'CREATE')
-     AND NOT current_role_is_super THEN
+     AND NOT current_role_is_super AND NOT current_role_is_neon_admin THEN
     RAISE EXCEPTION 'Migration 011 requires controlled CREATE access to public';
+  END IF;
+
+  -- Neon creates a provider-managed ADMIN membership with SET disabled. Add a
+  -- narrowly scoped self-membership with SET enabled so ownership can be
+  -- transferred to the NOLOGIN owner role without granting it to other users.
+  IF neon_managed THEN
+    EXECUTE pg_catalog.format(
+      'GRANT %I TO CURRENT_USER WITH INHERIT FALSE, SET TRUE',
+      'mass_register_reconciliation_owner'
+    );
   END IF;
 END;
 $$;
@@ -2206,8 +2244,14 @@ ALTER TABLE public.historical_reconciliation_application_proofs OWNER TO mass_re
 ALTER TABLE public.historical_reconciliation_application_progress OWNER TO mass_register_reconciliation_owner;
 ALTER TABLE public.historical_reconciliation_export_audit_events OWNER TO mass_register_reconciliation_owner;
 ALTER TABLE public.identity_mutation_proofs OWNER TO mass_register_reconciliation_owner;
-ALTER SEQUENCE public.identity_mutation_proofs_proof_id_seq OWNER TO mass_register_reconciliation_owner;
+-- The identity sequence ownership follows its table during ALTER TABLE OWNER.
 
+-- The Mass Type name-history trigger runs on API inserts/renames. Keep its
+-- table write behind the protected owner instead of granting history-table DML
+-- to the API login.
+ALTER FUNCTION public.retain_mass_type_name_history() SECURITY DEFINER;
+ALTER FUNCTION public.retain_mass_type_name_history() SET search_path = pg_catalog, public;
+ALTER FUNCTION public.retain_mass_type_name_history() OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.historical_entry_type_snapshot_hash(TEXT) OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.reject_historical_reconciliation_mutation() OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.validate_historical_reconciliation_authority() OWNER TO mass_register_reconciliation_owner;
@@ -2238,22 +2282,24 @@ ALTER FUNCTION public.protected_revoke_all_user_sessions(UUID, UUID, UUID) OWNER
 
 -- Future owner-created objects default to private. Per-operation grants below
 -- are the only supported way to expose a protected function.
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner
+SET LOCAL ROLE mass_register_reconciliation_owner;
+ALTER DEFAULT PRIVILEGES
   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner
+ALTER DEFAULT PRIVILEGES
   REVOKE ALL ON TABLES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner
+ALTER DEFAULT PRIVILEGES
   REVOKE ALL ON SEQUENCES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner
+ALTER DEFAULT PRIVILEGES
   REVOKE USAGE ON TYPES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE ALL ON TABLES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE ALL ON SEQUENCES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
-ALTER DEFAULT PRIVILEGES FOR ROLE mass_register_reconciliation_owner IN SCHEMA public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public
   REVOKE USAGE ON TYPES FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
+RESET ROLE;
 
 REVOKE ALL PRIVILEGES ON TABLE public.users, public.parishes, public.entries, public.mass_types,
   public.refresh_tokens, public.invitations, public.identity_mutation_proofs
@@ -2293,23 +2339,66 @@ GRANT SELECT (id, parish_id, intended_role, created_by_user_id, expires_at, used
 GRANT SELECT (id, user_id, token_hash, expires_at, revoked_at, replaced_by_hash, user_agent),
   INSERT (id, user_id, token_hash, expires_at, user_agent),
   UPDATE (revoked_at, replaced_by_hash) ON public.refresh_tokens TO mass_register_reconciliation_owner;
-GRANT SELECT (id, parish_id, mass_type_id, type, year, month, date, created_at),
+GRANT SELECT (id, user_id, parish_id, mass_type_id, type, year, month, date, created_at),
   UPDATE (mass_type_id) ON public.entries TO mass_register_reconciliation_owner;
 GRANT SELECT (id, parish_id, name, is_default), INSERT (parish_id, name, is_default)
   ON public.mass_types TO mass_register_reconciliation_owner;
 GRANT UPDATE (name) ON public.mass_types TO mass_register_reconciliation_owner;
-GRANT SELECT (mass_type_id, parish_id, name) ON public.mass_type_name_history TO mass_register_reconciliation_owner;
+GRANT SELECT (mass_type_id, parish_id, name), INSERT (mass_type_id, parish_id, name)
+  ON public.mass_type_name_history TO mass_register_reconciliation_owner;
 GRANT INSERT (user_id, action, details) ON public.audit_logs TO mass_register_reconciliation_owner;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.identity_mutation_proofs TO mass_register_reconciliation_owner;
 GRANT USAGE, SELECT ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
   TO mass_register_reconciliation_owner;
 
+-- Move legacy identity tables under the isolated NOLOGIN owner. The current
+-- migrator retains only temporary SET membership; API and worker access is
+-- re-granted below from this owner after the transfer.
+ALTER TABLE public.users OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.parishes OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.entries OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.mass_types OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.refresh_tokens OWNER TO mass_register_reconciliation_owner;
+ALTER TABLE public.invitations OWNER TO mass_register_reconciliation_owner;
+
+-- ACL changes on objects transferred to the NOLOGIN owner must execute as
+-- that owner. Existing application tables above remain owned by the migrator.
+SET LOCAL ROLE mass_register_reconciliation_owner;
 REVOKE ALL PRIVILEGES ON SEQUENCE public.historical_reconciliation_reviewer_event_order_seq
   FROM PUBLIC, mass_register_reconciliation_worker;
 REVOKE ALL PRIVILEGES ON SEQUENCE public.identity_mutation_proofs_proof_id_seq
   FROM PUBLIC, mass_register_api, mass_register_reconciliation_worker;
+-- The migration actor must finish creating foreign keys that reference the
+-- protected identity tables. Grant REFERENCES only for this transaction, then
+-- revoke it before commit; the API and worker never receive this privilege.
+SET LOCAL ROLE mass_register_reconciliation_owner;
+DO $refs$
+DECLARE rel RECORD;
+BEGIN
+  FOR rel IN
+    SELECT n.nspname, c.relname
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind IN ('r','p')
+      AND c.relowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=CURRENT_USER)
+  LOOP
+    EXECUTE pg_catalog.format(
+      'GRANT REFERENCES ON TABLE %I.%I TO %I', rel.nspname, rel.relname, SESSION_USER
+    );
+  END LOOP;
+END $refs$;
+DO $trigger_bootstrap$
+BEGIN
+  EXECUTE pg_catalog.format(
+    'GRANT TRIGGER ON TABLE public.entries, public.mass_types TO %I', SESSION_USER
+  );
+END $trigger_bootstrap$;
+RESET ROLE;
 
 GRANT USAGE ON SCHEMA public TO mass_register_api;
+-- This pre-existing table remains owned by the migration actor, not the protected owner.
+GRANT SELECT, INSERT, UPDATE ON public.parish_creation_idempotency TO mass_register_api;
+SET LOCAL ROLE mass_register_reconciliation_owner;
 GRANT SELECT (id, name, email, password_hash, role, parish_id, created_at, updated_at)
   ON public.users TO mass_register_api;
 GRANT SELECT (id, name, status, created_at, updated_at) ON public.parishes TO mass_register_api;
@@ -2332,7 +2421,6 @@ GRANT INSERT (id, parish_id, name) ON public.mass_types TO mass_register_api;
 GRANT UPDATE (name) ON public.mass_types TO mass_register_api;
 GRANT DELETE ON public.mass_types TO mass_register_api;
 GRANT INSERT (user_id, action, details) ON public.audit_logs TO mass_register_api;
-GRANT SELECT, INSERT, UPDATE ON public.parish_creation_idempotency TO mass_register_api;
 GRANT EXECUTE ON FUNCTION public.protected_redeem_registration_invitation(CHAR, VARCHAR, VARCHAR, TEXT),
   public.protected_create_auth_session(UUID, CHAR, TIMESTAMPTZ, VARCHAR),
   public.protected_create_parish(UUID, UUID, VARCHAR),
@@ -2358,17 +2446,22 @@ REVOKE ALL ON FUNCTION public.historical_entry_type_snapshot_hash(TEXT),
   public.get_historical_reconciliation_mass_type_catalogue_page(UUID, UUID, UUID, INTEGER),
   public.record_historical_reconciliation_export_audit_event(UUID, UUID, UUID, BYTEA, TEXT, TEXT)
   FROM mass_register_reconciliation_worker;
+-- Grant the worker only the scoped reads required by its authentication checks.
+SET LOCAL ROLE mass_register_reconciliation_owner;
 GRANT SELECT (id, role, parish_id) ON public.users TO mass_register_reconciliation_worker;
 GRANT SELECT (id, status) ON public.parishes TO mass_register_reconciliation_worker;
 GRANT SELECT (id, user_id, expires_at, revoked_at) ON public.refresh_tokens
   TO mass_register_reconciliation_worker;
 GRANT USAGE ON SCHEMA public TO mass_register_reconciliation_worker;
+-- The reconciliation inventory functions are owned by the protected owner.
 GRANT EXECUTE ON FUNCTION public.get_historical_entry_inventory_page(UUID, UUID, UUID, INTEGER)
   TO mass_register_reconciliation_worker;
 GRANT EXECUTE ON FUNCTION public.get_historical_reconciliation_mass_type_catalogue_page(UUID, UUID, UUID, INTEGER)
   TO mass_register_reconciliation_worker;
 GRANT EXECUTE ON FUNCTION public.record_historical_reconciliation_export_audit_event(UUID, UUID, UUID, BYTEA, TEXT, TEXT)
   TO mass_register_reconciliation_worker;
+
+RESET ROLE;
 
 -- Fail closed if ownership or effective privileges exceed this allowlist.
 DO $$
@@ -2415,6 +2508,10 @@ BEGIN
       'public.historical_reconciliation_export_audit_events'::pg_catalog.regclass,
       'public.historical_reconciliation_reviewer_event_order_seq'::pg_catalog.regclass
     ) AND acl.grantee <> owner_role_oid
+      AND NOT (
+        acl.grantee = pg_catalog.to_regrole(SESSION_USER)::OID
+        AND acl.privilege_type = 'REFERENCES' AND NOT acl.is_grantable
+      )
   ) OR EXISTS (
     SELECT 1 FROM pg_catalog.pg_attribute a
     CROSS JOIN LATERAL pg_catalog.aclexplode(a.attacl) acl
@@ -2614,8 +2711,14 @@ BEGIN
     RAISE EXCEPTION 'A non-superuser LOGIN role owns an identity table and could bypass trigger administration';
   END IF;
 
+  -- The current migrator temporarily SETs the protected owner role so it can
+  -- transfer ownership. Its effective grants are checked again after that
+  -- temporary membership is revoked immediately before COMMIT.
   FOR role_row IN SELECT r.oid, r.rolname FROM pg_catalog.pg_roles r
                   WHERE r.rolcanlogin AND NOT r.rolsuper
+                    AND r.oid <> CURRENT_USER::pg_catalog.regrole
+                    AND NOT (EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+                      AND pg_catalog.pg_has_role(r.oid,'neon_superuser','USAGE'))
   LOOP
     IF EXISTS (
       SELECT 1 FROM (VALUES
@@ -2646,9 +2749,11 @@ BEGIN
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_roles r
     WHERE r.rolcanlogin AND NOT r.rolsuper AND (
-      pg_catalog.has_table_privilege(r.oid,'public.entries','TRIGGER')
+      (r.oid <> pg_catalog.to_regrole(SESSION_USER)::OID AND (
+        pg_catalog.has_table_privilege(r.oid,'public.entries','TRIGGER')
+        OR pg_catalog.has_table_privilege(r.oid,'public.mass_types','TRIGGER')
+      ))
       OR pg_catalog.has_table_privilege(r.oid,'public.entries','TRUNCATE')
-      OR pg_catalog.has_table_privilege(r.oid,'public.mass_types','TRIGGER')
       OR pg_catalog.has_table_privilege(r.oid,'public.mass_types','TRUNCATE')
     )
   ) THEN
@@ -2917,12 +3022,17 @@ BEGIN
 
   -- Reconciliation owns its own stricter permit and durable evidence path.
   -- Let that exact row transition reach the reconciliation guard unchanged.
-  IF TG_RELID='public.entries'::pg_catalog.regclass AND TG_OP='UPDATE'
-     AND NEW.mass_type_id IS DISTINCT FROM OLD.mass_type_id
-     AND EXISTS (SELECT 1 FROM public.historical_reconciliation_transition_permits p
-       WHERE p.transaction_id=pg_catalog.pg_current_xact_id() AND p.backend_pid=pg_catalog.pg_backend_pid()
-         AND p.entry_id=OLD.id AND p.parish_id=OLD.parish_id AND p.consumed_at IS NULL) THEN
-    RETURN NEW;
+  -- Keep entry-only record fields inside a relation-specific branch.
+  -- PL/pgSQL may evaluate boolean terms in an order that touches NEW.mass_type_id
+  -- even for a mass_types trigger, whose NEW record has no such field.
+  IF TG_RELID='public.entries'::pg_catalog.regclass THEN
+    IF TG_OP='UPDATE'
+       AND NEW.mass_type_id IS DISTINCT FROM OLD.mass_type_id
+       AND EXISTS (SELECT 1 FROM public.historical_reconciliation_transition_permits p
+         WHERE p.transaction_id=pg_catalog.pg_current_xact_id() AND p.backend_pid=pg_catalog.pg_backend_pid()
+           AND p.entry_id=OLD.id AND p.parish_id=OLD.parish_id AND p.consumed_at IS NULL) THEN
+      RETURN NEW;
+    END IF;
   END IF;
 
   SELECT p.* INTO v_permit FROM public.mass_register_api_write_permits p
@@ -3166,8 +3276,10 @@ DO $$ DECLARE t TEXT; BEGIN
     'historical_reconciliation_lifecycle_events','historical_reconciliation_rollback_operator_replacement_events',
     'historical_reconciliation_transition_evidence',
     'historical_reconciliation_rollback_evidence'] LOOP
-    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.reject_historical_reconciliation_append_only()', 'trg_'||t||'_append_only',t);
-    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE TRUNCATE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION public.reject_historical_reconciliation_append_only()', 'trg_'||t||'_no_truncate',t);
+    -- PostgreSQL identifiers are limited to 63 bytes. Hash the table name so
+    -- the row and statement trigger names remain short and collision-resistant.
+    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.reject_historical_reconciliation_append_only()', 'trg_hr_'||pg_catalog.substr(pg_catalog.md5(t),1,12)||'_ao',t);
+    EXECUTE pg_catalog.format('CREATE TRIGGER %I BEFORE TRUNCATE ON public.%I FOR EACH STATEMENT EXECUTE FUNCTION public.reject_historical_reconciliation_append_only()', 'trg_hr_'||pg_catalog.substr(pg_catalog.md5(t),1,12)||'_nt',t);
   END LOOP;
 END $$;
 
@@ -4067,8 +4179,8 @@ ALTER FUNCTION public.consume_mass_register_api_write_permit() OWNER TO mass_reg
 ALTER FUNCTION public.assert_mass_register_api_write_permit_consumed() OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.protected_authorize_entry_write(UUID,UUID,UUID,UUID,TEXT,BOOLEAN) OWNER TO mass_register_reconciliation_owner;
 ALTER FUNCTION public.protected_authorize_mass_type_write(UUID,UUID,UUID,UUID,TEXT) OWNER TO mass_register_reconciliation_owner;
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.mass_register_api_write_permits TO mass_register_reconciliation_owner;
-
+-- The final protected objects have now been transferred to the NOLOGIN owner.
+SET LOCAL ROLE mass_register_reconciliation_owner;
 REVOKE ALL ON TABLE public.historical_reconciliation_operation_ledger,
   public.historical_reconciliation_designation_current,public.historical_reconciliation_designation_events,
   public.historical_reconciliation_batch_participants,public.historical_reconciliation_selections,
@@ -4076,7 +4188,8 @@ REVOKE ALL ON TABLE public.historical_reconciliation_operation_ledger,
   public.mass_register_api_write_permits,public.historical_reconciliation_transition_permits,
   public.historical_reconciliation_transition_evidence,public.historical_reconciliation_rollback_evidence
   FROM PUBLIC,mass_register_api,mass_register_reconciliation_worker;
-REVOKE ALL ON FUNCTION public.reject_historical_reconciliation_append_only(),
+REVOKE ALL ON FUNCTION public.retain_mass_type_name_history(),
+  public.reject_historical_reconciliation_append_only(),
   public.consume_mass_register_api_write_permit(),
   public.assert_mass_register_api_write_permit_consumed(),
   public.protected_authorize_entry_write(UUID,UUID,UUID,UUID,TEXT,BOOLEAN),
@@ -4116,9 +4229,18 @@ GRANT EXECUTE ON FUNCTION public.protected_authorize_entry_write(UUID,UUID,UUID,
 GRANT EXECUTE ON FUNCTION public.protected_lock_entry_actor(UUID,UUID,UUID) TO mass_register_api;
 GRANT EXECUTE ON FUNCTION public.digest(BYTEA,TEXT) TO mass_register_reconciliation_owner;
 
-DO $$
+DO $ci$
 DECLARE v_worker OID; v_owner OID; v_api OID; r RECORD; v_login RECORD;
 BEGIN
+  SELECT oid INTO v_owner FROM pg_catalog.pg_roles WHERE rolname='mass_register_reconciliation_owner';
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_catalog.pg_proc p
+    WHERE p.oid='public.retain_mass_type_name_history()'::pg_catalog.regprocedure
+      AND p.proowner=v_owner AND p.prosecdef
+      AND p.proconfig @> ARRAY['search_path=pg_catalog, public']
+  ) THEN
+    RAISE EXCEPTION 'Mass Type history trigger must run as the protected owner with a fixed search_path';
+  END IF;
   SELECT oid INTO v_worker FROM pg_catalog.pg_roles WHERE rolname='mass_register_reconciliation_worker';
   SELECT oid INTO v_owner FROM pg_catalog.pg_roles WHERE rolname='mass_register_reconciliation_owner';
   SELECT oid INTO v_api FROM pg_catalog.pg_roles WHERE rolname='mass_register_api';
@@ -4170,8 +4292,20 @@ BEGIN
       'public.historical_reconciliation_transition_evidence'::pg_catalog.regclass,
       'public.historical_reconciliation_rollback_evidence'::pg_catalog.regclass
     ) AND acl.grantee<>v_owner
+      AND NOT (
+        acl.grantee=pg_catalog.to_regrole(SESSION_USER)::OID
+        AND acl.privilege_type='REFERENCES' AND NOT acl.is_grantable
+      )
   ) THEN RAISE EXCEPTION 'Reconciliation tables have unexpected named or PUBLIC grants'; END IF;
-  FOR v_login IN SELECT oid,rolname FROM pg_catalog.pg_roles WHERE rolcanlogin AND NOT rolsuper LOOP
+  FOR v_login IN
+    SELECT oid,rolname FROM pg_catalog.pg_roles
+    WHERE rolcanlogin AND NOT rolsuper
+      AND NOT (
+        EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+        AND pg_catalog.pg_has_role(oid,'neon_superuser','USAGE')
+      )
+      AND oid <> pg_catalog.to_regrole(SESSION_USER)::OID
+  LOOP
     FOR r IN SELECT unnest(ARRAY[
       'public.historical_reconciliation_operation_ledger'::pg_catalog.regclass,
       'public.historical_reconciliation_designation_current'::pg_catalog.regclass,
@@ -4187,11 +4321,20 @@ BEGIN
     ]) AS rel LOOP
       IF pg_catalog.has_table_privilege(v_login.oid,r.rel,'SELECT') OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'INSERT')
          OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'UPDATE') OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'DELETE')
-         OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRUNCATE') OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'REFERENCES')
+         OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRUNCATE')
+         OR (pg_catalog.has_table_privilege(v_login.oid,r.rel,'REFERENCES')
+             AND v_login.oid <> pg_catalog.to_regrole(SESSION_USER)::OID)
          OR pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRIGGER')
          OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'SELECT') OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'INSERT')
          OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'UPDATE') OR pg_catalog.has_any_column_privilege(v_login.oid,r.rel,'REFERENCES') THEN
-        RAISE EXCEPTION 'LOGIN role % has direct reconciliation-table access',v_login.rolname;
+        RAISE EXCEPTION 'LOGIN role % has direct reconciliation-table access to % (select %, insert %, update %, delete %, references %, trigger %)',
+          v_login.rolname, r.rel::pg_catalog.regclass,
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'SELECT'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'INSERT'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'UPDATE'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'DELETE'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'REFERENCES'),
+          pg_catalog.has_table_privilege(v_login.oid,r.rel,'TRIGGER');
       END IF;
     END LOOP;
   END LOOP;
@@ -4281,7 +4424,7 @@ BEGIN
         'public.get_historical_reconciliation_batch_status_v1(uuid,uuid,uuid,uuid,integer)'::pg_catalog.regprocedure
       ) LOOP RAISE EXCEPTION 'Worker can execute an unapproved reconciliation helper'; END LOOP;
   IF v_owner IS NULL THEN RAISE EXCEPTION 'Protected function owner is unavailable'; END IF;
-END $$;
+END $ci$;
 
 -- Exhaustive effective function ACL check for every non-superuser LOGIN role.
 -- The deployment login name is intentionally discovered by membership in the
@@ -4365,6 +4508,95 @@ BEGIN
     END LOOP;
   END LOOP;
 END $$;
+
+-- Remove the migration-only trigger administration grant before commit.
+DO $trigger_cleanup$
+BEGIN
+  EXECUTE pg_catalog.format(
+    'REVOKE TRIGGER ON TABLE public.entries, public.mass_types FROM %I', SESSION_USER
+  );
+END $trigger_cleanup$;
+
+-- Revoke the migration-only REFERENCES grant after all foreign-key DDL and
+-- validation have completed. It is never committed as an application privilege.
+DO $refs_cleanup$
+DECLARE rel RECORD;
+BEGIN
+  FOR rel IN
+    SELECT n.nspname, c.relname
+    FROM pg_catalog.pg_class c
+    JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relkind IN ('r','p')
+      AND c.relowner=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=CURRENT_USER)
+  LOOP
+    EXECUTE pg_catalog.format(
+      'REVOKE REFERENCES ON TABLE %I.%I FROM %I', rel.nspname, rel.relname, SESSION_USER
+    );
+  END LOOP;
+END $refs_cleanup$;
+
+RESET ROLE;
+
+-- Remove only the temporary self-grant; the provider-managed creator edge is
+-- owned by Neon and remains untouched.
+DO $$
+DECLARE v_neon_managed BOOLEAN;
+BEGIN
+  SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+    INTO v_neon_managed;
+  IF v_neon_managed THEN
+    EXECUTE pg_catalog.format(
+      'REVOKE %I FROM CURRENT_USER GRANTED BY CURRENT_USER',
+      'mass_register_reconciliation_owner'
+    );
+  END IF;
+END;
+$$;
+
+-- Recheck every non-superuser LOGIN after removing the migrator's temporary
+-- SET membership. No LOGIN may retain direct identity-table DML or guard bypass.
+DO $$
+DECLARE role_row RECORD;
+BEGIN
+  FOR role_row IN
+    SELECT oid, rolname FROM pg_catalog.pg_roles r
+    WHERE r.rolcanlogin AND NOT r.rolsuper
+      AND NOT (EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname='neon_superuser')
+        AND pg_catalog.pg_has_role(r.oid,'neon_superuser','USAGE'))
+  LOOP
+    IF EXISTS (
+      SELECT 1 FROM (VALUES
+        ('public.users'::pg_catalog.regclass),
+        ('public.parishes'::pg_catalog.regclass),
+        ('public.refresh_tokens'::pg_catalog.regclass),
+        ('public.invitations'::pg_catalog.regclass),
+        ('public.identity_mutation_proofs'::pg_catalog.regclass)
+      ) AS rels(relation_oid)
+      WHERE pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'INSERT')
+         OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'UPDATE')
+         OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'DELETE')
+         OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'TRUNCATE')
+         OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'TRIGGER')
+         OR pg_catalog.has_any_column_privilege(role_row.oid, rels.relation_oid, 'INSERT')
+         OR pg_catalog.has_any_column_privilege(role_row.oid, rels.relation_oid, 'UPDATE')
+         OR (rels.relation_oid = 'public.identity_mutation_proofs'::pg_catalog.regclass AND (
+           pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'SELECT')
+           OR pg_catalog.has_table_privilege(role_row.oid, rels.relation_oid, 'REFERENCES')
+           OR pg_catalog.has_any_column_privilege(role_row.oid, rels.relation_oid, 'SELECT')
+           OR pg_catalog.has_any_column_privilege(role_row.oid, rels.relation_oid, 'REFERENCES')
+         ))
+    ) THEN
+      RAISE EXCEPTION 'LOGIN role % retains direct identity-table DML after bootstrap cleanup', role_row.rolname;
+    END IF;
+    IF pg_catalog.has_table_privilege(role_row.oid, 'public.entries', 'TRIGGER')
+       OR pg_catalog.has_table_privilege(role_row.oid, 'public.entries', 'TRUNCATE')
+       OR pg_catalog.has_table_privilege(role_row.oid, 'public.mass_types', 'TRIGGER')
+       OR pg_catalog.has_table_privilege(role_row.oid, 'public.mass_types', 'TRUNCATE') THEN
+      RAISE EXCEPTION 'LOGIN role % can bypass entry or Mass Type row guards after bootstrap cleanup', role_row.rolname;
+    END IF;
+  END LOOP;
+END;
+$$;
 
 INSERT INTO public.staged_migration_completions (migration_key, completed_at)
 VALUES ('011_historical_entry_mass_type_reconciliation', pg_catalog.now())

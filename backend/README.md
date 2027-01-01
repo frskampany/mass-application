@@ -25,10 +25,10 @@ npm install
 The API process requires:
 - `DATABASE_URL`: PostgreSQL URL using a dedicated least-privilege API login and verified TLS.
 - `JWT_PRIVATE_KEY_FILE`, `JWT_ACTIVE_KID`, and `JWT_PUBLIC_KEY_FILES`: matching RSA 3072-bit-or-stronger RS256 signing and verification keys.
-- `RECONCILIATION_WORKER_HOST`, mTLS client certificate/key, and server CA: private-network worker connection.
+- `RECONCILIATION_WORKER_HOST`, mTLS client certificate/key, and server CA: private-network worker connection. DNS names are resolved for every connection; every returned address must be private/loopback, and the TLS certificate is verified against the configured hostname.
 - `FRONTEND_URL`: exact comma-separated browser origins when a browser client is used. Native mobile requests do not depend on CORS.
 
-The worker process separately requires its private bind address, TLS server certificate/key, client CA, dedicated `RECONCILIATION_WORKER_DATABASE_URL`, and `RECONCILIATION_JWT_PUBLIC_KEY_FILES`. The worker database URL must use the dedicated `mass_register_reconciliation_worker` login and verified TLS. Keep API and worker secrets in separate deployment secret scopes.
+The worker process separately requires `RECONCILIATION_WORKER_BIND_HOST`, `RECONCILIATION_WORKER_TLS_SERVER_NAME`, TLS server certificate/key, client CA, dedicated `RECONCILIATION_WORKER_DATABASE_URL`, and `RECONCILIATION_JWT_PUBLIC_KEY_FILES`. On Render Private Services, bind to `0.0.0.0`; the server certificate must contain the exact `RECONCILIATION_WORKER_TLS_SERVER_NAME` DNS name in its Subject Alternative Name. The worker database URL must use the dedicated `mass_register_reconciliation_worker` login and verified TLS. Keep API and worker secrets in separate deployment secret scopes.
 
 Legacy HS256 verification is disabled by default. Do not enable it for a new installation. A legacy transition requires a strong `JWT_SECRET` and a future canonical UTC `JWT_LEGACY_HS256_RETIREMENT_AT` deadline, and must be separately planned.
 
@@ -197,14 +197,18 @@ npm test
 
 ## Render Deployment Preparation
 
-1. Create a new **Web Service** on [Render](https://render.com) pointing to this repository.
-2. Set **Root Directory** to `backend`.
-3. Set **Build Command** to `npm install`.
-4. Set **Start Command** to `npm start`.
-5. Add environment variables in Render Dashboard:
-   - `NODE_ENV=production`
-   - `PORT=5000` (or leave Render's injected `PORT`)
-   - `DATABASE_URL` (your Neon PostgreSQL connection string)
-   - `JWT_SECRET` (a freshly generated 64-char random secret)
-   - `FRONTEND_URL` (your deployed frontend origin, e.g. `https://your-app.web.app`)
-6. Set **Health Check Path** to `/api/health`.
+The API and reconciliation worker must be deployed as separate services. The worker must be a **Private Service**, not a Background Worker, because the API makes inbound mTLS HTTPS requests to it. Configure the worker to bind to `0.0.0.0` and use its Render private hostname as both `RECONCILIATION_WORKER_HOST` (API) and `RECONCILIATION_WORKER_TLS_SERVER_NAME` (worker). DNS answers are checked at connection time and public or mixed answers fail closed; TLS hostname verification and mutual TLS remain mandatory.
+
+### API Web Service
+1. Create a Render **Web Service** for this repository.
+2. Set **Root Directory** to `backend`, **Build Command** to `npm install`, and **Start Command** to `npm start`.
+3. Set the required API-only environment variables and mount only API credentials: database URL, RS256 signing/public keys, worker client certificate/key, worker CA, and the worker private hostname/port.
+4. Set **Health Check Path** to `/api/health`.
+
+### Reconciliation Private Service
+1. Create a Render **Private Service** for this repository with **Root Directory** `backend`, **Build Command** `npm install`, and **Start Command** `npm run worker:reconciliation`.
+2. Set `RECONCILIATION_WORKER_BIND_HOST=0.0.0.0`, `RECONCILIATION_WORKER_PORT` to the service port, and `RECONCILIATION_WORKER_TLS_SERVER_NAME` to the worker's Render private hostname.
+3. Mount only worker credentials: worker TLS key/certificate, API client CA, dedicated worker database URL/CA, and JWT public-key ring. Never mount the API JWT private key or API database URL into this service.
+4. Ensure the worker certificate DNS SAN matches `RECONCILIATION_WORKER_TLS_SERVER_NAME` and the API trusts the issuing CA.
+
+Do not deploy until the database role/migration gate is separately resolved and all tests pass. Production migration 011 is not part of this deployment step.
