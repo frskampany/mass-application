@@ -152,6 +152,12 @@ const envSchema = z
         message: 'JWT_LEGACY_HS256_RETIREMENT_AT must be a canonical UTC timestamp such as YYYY-MM-DDTHH:mm:ss.sssZ',
       }).optional()
     ),
+    RECONCILIATION_WORKER_ENABLED: z.preprocess((val) => {
+      if (val === undefined || val === '') return true;
+      if (val === true || val === 'true') return true;
+      if (val === false || val === 'false') return false;
+      return val;
+    }, z.boolean()),
     JWT_PRIVATE_KEY_FILE: z.string().trim().optional(),
     JWT_ACTIVE_KID: z.string().trim().optional(),
     JWT_PUBLIC_KEY_FILES: z.string().optional(),
@@ -220,7 +226,7 @@ export function validateEnv(rawEnv = process.env, { requireJwtSigning = false, r
   }
 
   const jwtKeys = loadJwtKeys(rawEnv, requireJwtSigning);
-  const reconciliationClient = requireWorkerTransport
+  const reconciliationClient = result.data.RECONCILIATION_WORKER_ENABLED
     ? loadReconciliationClientConfig(rawEnv)
     : null;
   return Object.freeze({
@@ -234,6 +240,7 @@ export function validateEnv(rawEnv = process.env, { requireJwtSigning = false, r
       : null,
     ...jwtKeys,
     jwtClockToleranceSeconds: result.data.JWT_CLOCK_TOLERANCE_SECONDS,
+    reconciliationWorkerEnabled: result.data.RECONCILIATION_WORKER_ENABLED,
     reconciliationClient,
     frontendUrls: result.data.FRONTEND_URL
       ? result.data.FRONTEND_URL.split(',').map((u) => u.trim())
