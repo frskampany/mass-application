@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/app_toast.dart';
-import '../domain/auth_exceptions.dart';
-import 'auth_providers.dart';
 
 class ResetPasswordScreen extends ConsumerStatefulWidget {
   const ResetPasswordScreen({super.key, required this.token});
@@ -20,8 +17,6 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
-  bool _loading = false;
-  String get _resetToken => widget.token;
   bool _obscure = true;
 
   @override
@@ -32,32 +27,12 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   }
 
   Future<void> _save() async {
-    if (_resetToken.isEmpty) {
-      AppToast.show(context, 'This reset link is invalid. Request a new link.', type: ToastType.error);
-      return;
-    }
-    if (!(_formKey.currentState?.validate() ?? false)) return;
-    setState(() => _loading = true);
-    try {
-      await ref.read(authRepositoryProvider).updatePassword(_resetToken, _password.text);
-      await ref.read(authNotifierProvider.notifier).signOut();
-      if (!mounted) return;
-      AppToast.show(
-        context,
-        'Password updated. Please sign in.',
-        type: ToastType.success,
-      );
-      context.go('/login');
-    } catch (error) {
-      if (!mounted) return;
-      AppToast.show(
-        context,
-        error is AuthException ? error.message : 'An error occurred. Please try again.',
-        type: ToastType.error,
-      );
-    } finally {
-      if (mounted) setState(() => _loading = false);
-    }
+    if (!mounted) return;
+    AppToast.show(
+      context,
+      'Password reset is a demo placeholder. Email delivery is not enabled.',
+      type: ToastType.warning,
+    );
   }
 
   @override
@@ -81,12 +56,12 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          'Set a new password',
+                          'Password reset (demo placeholder)',
                           style: TextStyle(fontSize: 24, color: colors.ink),
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          'Choose a new password for your Mass Register account.',
+                          'Password reset and email delivery are not enabled in this demo. Your current password remains unchanged.',
                           style: TextStyle(color: colors.ink2),
                         ),
                         const SizedBox(height: 24),
@@ -125,16 +100,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                         ),
                         const SizedBox(height: 24),
                         FilledButton(
-                          onPressed: _loading ? null : _save,
-                          child: _loading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text('Update password'),
+                          onPressed: _save,
+                          child: const Text('Demo placeholder'),
                         ),
                       ],
                     ),

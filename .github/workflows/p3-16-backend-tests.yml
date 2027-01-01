@@ -5,9 +5,11 @@ on:
     branches:
       - "p3-16-render-private-dns-mtls-support"
       - "p3-17-resend-password-reset"
+      - "p3-18-demo-auth-no-email-duplicate-guard"
   pull_request:
     branches:
       - "p3-15-render-private-service-deploy-gate"
+      - "p3-17-resend-password-reset"
   workflow_dispatch:
 
 jobs:
@@ -133,6 +135,13 @@ jobs:
           set -euo pipefail
           psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file database/staged-migrations/012_password_reset_tokens.sql
           psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "SELECT migration_key FROM public.staged_migration_completions WHERE migration_key = '012_password_reset_tokens'"
+      - name: Rehearse case-insensitive account email uniqueness migration 013
+        working-directory: backend
+        run: |
+          set -euo pipefail
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --file database/staged-migrations/013_case_insensitive_account_email_uniqueness.sql
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "SELECT migration_key FROM public.staged_migration_completions WHERE migration_key = '013_case_insensitive_account_email_uniqueness'"
+          psql "$MIGRATION_DATABASE_URL" --set ON_ERROR_STOP=1 --command "SELECT indexname, indexdef FROM pg_indexes WHERE schemaname = 'public' AND indexname = 'users_email_lower_unique_idx'"
       - name: Grant API role to isolated CI login after protected ownership setup
         working-directory: backend
         run: |
