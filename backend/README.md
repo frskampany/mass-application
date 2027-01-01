@@ -18,17 +18,17 @@ npm install
 ## Environment Setup
 
 1. Copy `.env.example` to `.env` and configure the API process values.
-2. Mount the RS256 private key, public key, mTLS client certificate/key, and worker CA from a secret manager or protected file mount.
-3. Configure the isolated reconciliation worker with its own environment and dedicated database credential. Do not copy the worker database credential into the public API service.
-4. Use absolute paths for every key and certificate file. The example file documents all required variable names and is intentionally populated only with placeholders.
+2. Mount the RS256 private key and public key from a secret manager or protected file mount.
+3. For a worker-enabled deployment, separately configure the isolated reconciliation worker and mount its own credentials. Do not copy worker credentials into the public API service.
+4. Use absolute paths for every key and certificate file. The example file documents variable names and contains placeholders only.
 
 The API process requires:
 - `DATABASE_URL`: PostgreSQL URL using a dedicated least-privilege API login and verified TLS.
 - `JWT_PRIVATE_KEY_FILE`, `JWT_ACTIVE_KID`, and `JWT_PUBLIC_KEY_FILES`: matching RSA 3072-bit-or-stronger RS256 signing and verification keys.
-- `RECONCILIATION_WORKER_HOST`, mTLS client certificate/key, and server CA: private-network worker connection. DNS names are resolved for every connection; every returned address must be private/loopback, and the TLS certificate is verified against the configured hostname.
+- When `RECONCILIATION_WORKER_ENABLED=true` (the default), `RECONCILIATION_WORKER_HOST`, mTLS client certificate/key, and server CA are required for the private worker connection. DNS names are resolved for every connection; every returned address must be private/loopback, and the TLS certificate is verified against the configured hostname. When explicitly set to `false` for a worker-disabled demo, these worker transport values and credentials are not required.
 - `FRONTEND_URL`: exact comma-separated browser origins when a browser client is used. Native mobile requests do not depend on CORS.
 
-The worker process separately requires `RECONCILIATION_WORKER_BIND_HOST`, `RECONCILIATION_WORKER_TLS_SERVER_NAME`, TLS server certificate/key, client CA, dedicated `RECONCILIATION_WORKER_DATABASE_URL`, and `RECONCILIATION_JWT_PUBLIC_KEY_FILES`. On Render Private Services, bind to `0.0.0.0`; the server certificate must contain the exact `RECONCILIATION_WORKER_TLS_SERVER_NAME` DNS name in its Subject Alternative Name. The worker database URL must use the dedicated `mass_register_reconciliation_worker` login and verified TLS. Keep API and worker secrets in separate deployment secret scopes.
+When historical reconciliation is enabled, the worker process separately requires `RECONCILIATION_WORKER_BIND_HOST`, `RECONCILIATION_WORKER_TLS_SERVER_NAME`, TLS server certificate/key, client CA, dedicated `RECONCILIATION_WORKER_DATABASE_URL`, and `RECONCILIATION_JWT_PUBLIC_KEY_FILES`. These settings are not needed in worker-disabled demo mode. On Render Private Services, bind to `0.0.0.0`; the server certificate must contain the exact `RECONCILIATION_WORKER_TLS_SERVER_NAME` DNS name in its Subject Alternative Name. The worker database URL must use the dedicated `mass_register_reconciliation_worker` login and verified TLS. Keep API and worker secrets in separate deployment secret scopes.
 
 Legacy HS256 verification is disabled by default. Do not enable it for a new installation. A legacy transition requires a strong `JWT_SECRET` and a future canonical UTC `JWT_LEGACY_HS256_RETIREMENT_AT` deadline, and must be separately planned.
 
@@ -201,18 +201,21 @@ For a demo host that cannot run a separate private worker, set `RECONCILIATION_W
 
 ## Render Deployment Preparation
 
-The API and reconciliation worker must be deployed as separate services. The worker must be a **Private Service**, not a Background Worker, because the API makes inbound mTLS HTTPS requests to it. Configure the worker to bind to `0.0.0.0` and use its Render private hostname as both `RECONCILIATION_WORKER_HOST` (API) and `RECONCILIATION_WORKER_TLS_SERVER_NAME` (worker). DNS answers are checked at connection time and public or mixed answers fail closed; TLS hostname verification and mutual TLS remain mandatory.
+Choose one deployment mode. Do not configure a private worker for the zero-cost demo mode.
 
-### API Web Service
+### Worker-disabled demo (zero-cost target)
 1. Create a Render **Web Service** for this repository.
 2. Set **Root Directory** to `backend`, **Build Command** to `npm install`, and **Start Command** to `npm start`.
-3. Set the required API-only environment variables and mount only API credentials: database URL, RS256 signing/public keys, worker client certificate/key, worker CA, and the worker private hostname/port.
-4. Set **Health Check Path** to `/api/health`.
+3. Set `NODE_ENV=production`, `RECONCILIATION_WORKER_ENABLED=false`, `DATABASE_URL` to a dedicated least-privilege API login with verified TLS, and the RS256 values `JWT_PRIVATE_KEY_FILE`, `JWT_ACTIVE_KID`, and `JWT_PUBLIC_KEY_FILES`.
+4. Set `FRONTEND_URL` to the exact deployed browser origin when using a web client. Native mobile clients do not require CORS.
+5. Mount only the API signing key and public-key material. Do not add worker mTLS or worker database credentials.
+6. Set **Health Check Path** to `/api/health`.
 
-### Reconciliation Private Service
-1. Create a Render **Private Service** for this repository with **Root Directory** `backend`, **Build Command** `npm install`, and **Start Command** `npm run worker:reconciliation`.
-2. Set `RECONCILIATION_WORKER_BIND_HOST=0.0.0.0`, `RECONCILIATION_WORKER_PORT` to the service port, and `RECONCILIATION_WORKER_TLS_SERVER_NAME` to the worker's Render private hostname.
-3. Mount only worker credentials: worker TLS key/certificate, API client CA, dedicated worker database URL/CA, and JWT public-key ring. Never mount the API JWT private key or API database URL into this service.
-4. Ensure the worker certificate DNS SAN matches `RECONCILIATION_WORKER_TLS_SERVER_NAME` and the API trusts the issuing CA.
+In this mode, the API starts without worker transport credentials and `/api/reconciliation/*` intentionally returns HTTP 503 with code `RECONCILIATION_WORKER_DISABLED`. Authentication, parish, entry, and Mass Type routes still require a correctly provisioned database and RS256 keys. This mode does not apply migration 011 and does not provide historical reconciliation.
 
-Do not deploy until the database role/migration gate is separately resolved and all tests pass. Production migration 011 is not part of this deployment step.
+### Worker-enabled deployment
+Only use this mode after the database role and migration gates are separately resolved. Deploy the API as a Web Service and the reconciliation worker as a **Private Service**, not a Background Worker. The worker must bind to `0.0.0.0`; use its Render private hostname as both `RECONCILIATION_WORKER_HOST` (API) and `RECONCILIATION_WORKER_TLS_SERVER_NAME` (worker). DNS answers are checked at connection time and public or mixed answers fail closed; TLS hostname verification and mutual TLS remain mandatory.
+
+The API service needs the database URL, RS256 signing/public keys, worker client certificate/key, worker CA, and worker private hostname/port. The worker service needs only its TLS key/certificate, API client CA, dedicated worker database URL/CA, and JWT public-key ring. Never mount the API JWT private key or API database URL into the worker service.
+
+Production migration 011 is not part of deployment and must not be applied as an automatic side effect.
