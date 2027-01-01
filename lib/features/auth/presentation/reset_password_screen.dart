@@ -18,7 +18,6 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
   final _password = TextEditingController();
   final _confirmPassword = TextEditingController();
   bool _loading = false;
-  String get _resetToken => widget.token;
   bool _obscure = true;
 
   @override
