@@ -6,6 +6,7 @@ on:
       - "p3-16-render-private-dns-mtls-support"
       - "p3-17-resend-password-reset"
       - "p3-18-demo-auth-no-email-duplicate-guard"
+      - "p3-19-zero-cost-demo-no-worker"
   pull_request:
     branches:
       - "p3-15-render-private-service-deploy-gate"
