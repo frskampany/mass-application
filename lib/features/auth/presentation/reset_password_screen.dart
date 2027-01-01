@@ -100,16 +100,8 @@ class _ResetPasswordScreenState extends ConsumerState<ResetPasswordScreen> {
                         ),
                         const SizedBox(height: 24),
                         FilledButton(
-                          onPressed: _loading ? null : _save,
-                          child: _loading
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Text('Demo placeholder'),
+                          onPressed: _save,
+                          child: const Text('Demo placeholder'),
                         ),
                       ],
                     ),
