@@ -9,12 +9,14 @@ on:
       - "p3-19-zero-cost-demo-no-worker"
       - "p3-20-demo-deployment-docs"
       - "p3-21-dependency-audit-ci"
+      - "p3-22-flutter-dependency-audit"
   pull_request:
     branches:
       - "p3-15-render-private-service-deploy-gate"
       - "p3-17-resend-password-reset"
       - "p3-19-zero-cost-demo-no-worker"
       - "p3-20-demo-deployment-docs"
+      - "p3-21-dependency-audit-ci"
   workflow_dispatch:
 
 jobs:
@@ -177,3 +179,15 @@ jobs:
         run: flutter analyze --no-fatal-infos
       - name: Run Flutter tests
         run: flutter test
+
+  osv-scan-flutter:
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@v2.8.1
+    with:
+      scan-args: |-
+        --lockfile=./pubspec.lock
+      fail-on-vuln: true
+      upload-sarif: true
