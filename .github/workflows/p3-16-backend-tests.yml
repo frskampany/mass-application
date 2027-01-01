@@ -7,10 +7,12 @@ on:
       - "p3-17-resend-password-reset"
       - "p3-18-demo-auth-no-email-duplicate-guard"
       - "p3-19-zero-cost-demo-no-worker"
+      - "p3-20-demo-deployment-docs"
   pull_request:
     branches:
       - "p3-15-render-private-service-deploy-gate"
       - "p3-17-resend-password-reset"
+      - "p3-19-zero-cost-demo-no-worker"
   workflow_dispatch:
 
 jobs:
