@@ -22,6 +22,11 @@ const WORKER_ERROR_MESSAGES = Object.freeze({
 });
 
 export function createReconciliationController(config) {
+  function requireWorker() {
+    if (!config.reconciliationClient) {
+      throw new ApiError(503, 'Historical reconciliation is disabled on this demo deployment', 'RECONCILIATION_WORKER_DISABLED');
+    }
+  }
   async function proxyResult(res, result) {
     if (result.status < 200 || result.status >= 300 || result.body?.success !== true) {
       const code = typeof result.body?.error?.code === 'string' && /^[A-Z][A-Z0-9_]{0,63}$/.test(result.body.error.code)
@@ -37,6 +42,7 @@ export function createReconciliationController(config) {
   }
 
   const workerHealth = asyncHandler(async (req, res) => {
+    requireWorker();
     const result = await requestWorkerHealth(config.reconciliationClient, req.headers.authorization);
     if (result.status !== 200) {
       const code = typeof result.body?.error?.code === 'string'
@@ -58,18 +64,22 @@ export function createReconciliationController(config) {
   });
 
   const operation = asyncHandler(async (req, res) => {
+    requireWorker();
     const parsed = parseReconciliationOperation(req.body);
     return proxyResult(res, await requestWorkerOperation(config.reconciliationClient, req.headers.authorization, parsed));
   });
   const inventory = asyncHandler(async (req, res) => {
+    requireWorker();
     const query = parseInventoryQuery(req.query);
     return proxyResult(res, await requestWorkerInventory(config.reconciliationClient, req.headers.authorization, query));
   });
   const catalogue = asyncHandler(async (req, res) => {
+    requireWorker();
     const query = parseInventoryQuery(req.query);
     return proxyResult(res, await requestWorkerCatalogue(config.reconciliationClient, req.headers.authorization, query));
   });
   const batchStatus = asyncHandler(async (req, res) => {
+    requireWorker();
     const scope = parseBatchStatusParams(req.params, req.query);
     return proxyResult(res, await requestWorkerBatchStatus(config.reconciliationClient,
       req.headers.authorization, scope.batchId, scope.batchVersion, scope.parishId));
