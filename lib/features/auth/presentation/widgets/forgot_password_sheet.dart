@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_typography.dart';
-import '../../../../core/widgets/app_toast.dart';
 import 'shake_widget.dart';
 
 /// Forgot password modal bottom sheet matching the PWA specification.
@@ -27,7 +26,6 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
   final ShakeController _shakeController = ShakeController();
   final RegExp _emailRegex = RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$');
 
-  bool _isLoading = false;
   bool _isSuccess = false;
   String? _inlineError;
   String _sentEmail = '';
@@ -64,7 +62,6 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
     setState(() {
       _isSuccess = true;
       _sentEmail = email;
-      _isLoading = false;
     });
   }
 
@@ -191,31 +188,15 @@ class _ForgotPasswordSheetState extends ConsumerState<ForgotPasswordSheet> {
               children: [
                 Expanded(
                   child: OutlinedButton(
-                    onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
+                    onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Cancel'),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: ElevatedButton(
-                    onPressed: _isLoading ? null : _handleSendResetLink,
-                    child: _isLoading
-                        ? Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colors.onWine,
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              const Text('Please wait...'),
-                            ],
-                          )
-                        : const Text('Show demo notice'),
+                    onPressed: _handleSendResetLink,
+                    child: const Text('Show demo notice'),
                   ),
                 ),
               ],
