@@ -195,6 +195,10 @@ Run the automated test suite (uses Node.js built-in test runner):
 npm test
 ```
 
+## Zero-cost demo deployment mode
+
+For a demo host that cannot run a separate private worker, set `RECONCILIATION_WORKER_ENABLED=false`. This skips loading worker mTLS credentials at API startup and makes `/api/reconciliation/*` return HTTP 503 with `RECONCILIATION_WORKER_DISABLED`. Core authentication, parish, entry, and Mass Type routes continue to use the database directly. This mode does not move worker code into the public API and does not weaken mTLS; it explicitly disables historical reconciliation. Set the flag to `true` (the default) only when the separately isolated private worker and all mTLS credentials are configured.
+
 ## Render Deployment Preparation
 
 The API and reconciliation worker must be deployed as separate services. The worker must be a **Private Service**, not a Background Worker, because the API makes inbound mTLS HTTPS requests to it. Configure the worker to bind to `0.0.0.0` and use its Render private hostname as both `RECONCILIATION_WORKER_HOST` (API) and `RECONCILIATION_WORKER_TLS_SERVER_NAME` (worker). DNS answers are checked at connection time and public or mixed answers fail closed; TLS hostname verification and mutual TLS remain mandatory.
