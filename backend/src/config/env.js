@@ -226,7 +226,7 @@ export function validateEnv(rawEnv = process.env, { requireJwtSigning = false, r
   }
 
   const jwtKeys = loadJwtKeys(rawEnv, requireJwtSigning);
-  const reconciliationClient = result.data.RECONCILIATION_WORKER_ENABLED
+  const reconciliationClient = requireWorkerTransport && result.data.RECONCILIATION_WORKER_ENABLED
     ? loadReconciliationClientConfig(rawEnv)
     : null;
   return Object.freeze({
