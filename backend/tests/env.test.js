@@ -5,6 +5,17 @@ import { validateEnv } from '../src/config/env.js';
 const VALID_SECRET = 'a'.repeat(32);
 
 describe('Environment validation (validateEnv)', () => {
+  it('allows demo mode to disable the private worker without weakening other configuration', () => {
+    const config = validateEnv({ NODE_ENV: 'production', DATABASE_URL: 'postgresql://user:pass@localhost/db', RECONCILIATION_WORKER_ENABLED: 'false' });
+    assert.equal(config.reconciliationWorkerEnabled, false);
+    assert.equal(config.reconciliationClient, null);
+  });
+
+  it('keeps the private worker enabled by default', () => {
+    const config = validateEnv({ NODE_ENV: 'development' });
+    assert.equal(config.reconciliationWorkerEnabled, true);
+  });
+
   it('accepts valid development configuration without DATABASE_URL', () => {
     const config = validateEnv({
       PORT: '5000',
