@@ -1,0 +1,76 @@
+name: Android build verification
+
+on:
+  push:
+    branches:
+      - "p3-27-android-build-verification"
+  pull_request:
+    branches:
+      - "p3-26-sbom-generation"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    name: Build Android debug APK and verify release signing gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.50.3
+          cache: true
+
+      - name: Install Flutter dependencies
+        run: flutter pub get
+
+      - name: Analyze Flutter app
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Flutter tests
+        run: flutter test
+
+      - name: Build Android debug APK
+        run: flutter build apk --debug
+
+      - name: Verify release build fails closed without signing credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          log_file="$RUNNER_TEMP/release-signing-guard.log"
+          set +e
+          flutter build appbundle --release \
+            --dart-define=API_BASE_URL=https://ci.invalid/api >"$log_file" 2>&1
+          build_status=$?
+          set -e
+
+          if [ "$build_status" -eq 0 ]; then
+            echo "Release build unexpectedly succeeded without a configured upload keystore."
+            exit 1
+          fi
+
+          if ! grep -Fq "Release signing is not configured." "$log_file"; then
+            cat "$log_file"
+            echo "Release build failed for an unexpected reason; signing guard was not verified."
+            exit 1
+          fi
+
+          echo "Verified: release artifact creation is blocked when signing credentials are absent."
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: mass-register-android-debug-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
