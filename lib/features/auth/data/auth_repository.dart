@@ -151,12 +151,18 @@ class AuthRepository {
     }
   }
 
-  // ── Password reset (not supported by current backend) ────────────────────
+  // ── Password reset ───────────────────────────────────────────────────────
 
   Future<void> sendPasswordResetEmail(String email) async {
-    throw const AuthException(
-      'Password reset is not yet supported. Please contact your administrator.',
-    );
+    try {
+      await _api.post(
+        ApiConfig.requestPasswordReset,
+        body: {'email': email.trim().toLowerCase()},
+        requiresAuth: false,
+      );
+    } on ApiException catch (error) {
+      throw AuthException.fromApiException(error);
+    }
   }
 
   // ── Profile update ───────────────────────────────────────────────────────
@@ -170,10 +176,17 @@ class AuthRepository {
     // TODO: implement PATCH /api/auth/profile once backend supports it.
   }
 
-  /// Password update is not yet supported by the independent backend.
-  Future<void> updatePassword(String newPassword) async {
-    throw const AuthException(
-      'Password reset is not yet supported by the server. Please contact your administrator.',
-    );
+  /// Consumes a one-time reset token and updates the account password.
+  Future<void> updatePassword(String token, String newPassword) async {
+    try {
+      await _api.post(
+        ApiConfig.confirmPasswordReset,
+        body: {'token': token, 'password': newPassword},
+        requiresAuth: false,
+      );
+      await _api.clearTokens();
+    } on ApiException catch (error) {
+      throw AuthException.fromApiException(error);
+    }
   }
 }

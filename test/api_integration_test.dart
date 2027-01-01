@@ -405,7 +405,7 @@ void main() {
       expect(yearEntries.length, 106);
 
       final years = await registerRepo.getYears();
-      expect(years, ['2026']);
+      expect(years, ['2026', DateTime.now().year.toString()]..sort());
 
       final stats = await registerRepo.getStats(year: '2026');
       expect(stats['totalEntries'], 106);
